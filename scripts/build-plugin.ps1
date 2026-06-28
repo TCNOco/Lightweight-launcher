@@ -33,7 +33,7 @@ if (-not $SkipTests) {
 
 $env:GOCACHE = Join-Path $root ".gocache"
 $env:GOMODCACHE = Join-Path $root ".gomodcache"
-go build -trimpath -ldflags "-s -w" -o $exePath ./cmd/lightweight-launcher
+go build -trimpath -gcflags=all=-l -ldflags "-s -w" -o $exePath ./cmd/lightweight-launcher
 
 $zipPath = Join-Path $distDir "LightweightLauncher.zip"
 if (Test-Path $packagePath) {

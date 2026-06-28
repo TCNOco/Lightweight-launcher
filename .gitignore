@@ -26,3 +26,4 @@ go.work.sum
 /.gocache
 /.gomodcache
 /dist
+.codegraph

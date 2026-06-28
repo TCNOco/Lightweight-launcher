@@ -99,6 +99,23 @@ const merged = vm.runInContext(
 assert.strictEqual(merged.length, 1);
 assert.strictEqual(merged[0].path, "C:\\Tools\\App.exe");
 
+const shortcutOnlyMerged = vm.runInContext(
+  `mergeAppCatalog(
+    ${JSON.stringify([
+      { name: "App One", path: "C:\\Desktop\\App One.lnk" },
+      { name: "App Two", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\App Two.lnk" },
+    ])},
+    ${JSON.stringify([
+      { name: "App One", path: "C:\\Desktop\\App One.lnk", targetPath: "C:\\Tools\\App.exe", arguments: "--one", iconSource: "C:\\Tools\\App.exe" },
+      { name: "App Two", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\App Two.lnk", targetPath: "C:\\Tools\\App.exe", arguments: "--two", iconSource: "C:\\Tools\\App.exe" },
+    ])}
+  )`,
+  sandbox
+);
+
+assert.strictEqual(shortcutOnlyMerged.length, 1);
+assert.strictEqual(shortcutOnlyMerged[0].path, "C:\\Desktop\\App One.lnk");
+
 const apps = Array.from({ length: 35 }, (_, index) => {
   const suffix = String(index).padStart(2, "0");
   return {

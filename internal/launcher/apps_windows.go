@@ -408,14 +408,20 @@ func compactAppEntries(entries []AppEntry) []AppEntry {
 	}
 
 	out := entries[:0]
+	shortcutTargets := make(map[string]struct{})
 	for _, entry := range entries {
 		if strings.TrimSpace(entry.Path) == "" {
 			continue
 		}
 		if strings.EqualFold(filepath.Ext(entry.Path), ".lnk") && entry.TargetPath != "" {
-			if _, ok := exeTargets[appFileKey(entry.TargetPath)]; ok {
+			key := appFileKey(entry.TargetPath)
+			if _, ok := exeTargets[key]; ok {
 				continue
 			}
+			if _, ok := shortcutTargets[key]; ok {
+				continue
+			}
+			shortcutTargets[key] = struct{}{}
 		}
 		out = append(out, entry)
 	}
@@ -432,7 +438,7 @@ func appFileKey(path string) string {
 
 func appIdentityKey(app AppEntry) string {
 	if app.TargetPath != "" {
-		return "target:" + appFileKey(app.TargetPath) + "\x00" + strings.TrimSpace(app.Arguments)
+		return "target:" + appFileKey(app.TargetPath)
 	}
 	return appPathKey(app.Path)
 }
@@ -460,16 +466,18 @@ func appPathKey(path string) string {
 
 func mergeAppEntry(base, update AppEntry) AppEntry {
 	keepExecutablePath := shouldKeepExecutablePath(base, update)
-	if update.Name != "" && (!keepExecutablePath || base.Name == "") {
+	keepShortcutPath := shouldKeepShortcutPath(base, update)
+	keepPath := keepExecutablePath || keepShortcutPath
+	if update.Name != "" && (!keepPath || base.Name == "") {
 		base.Name = update.Name
 	}
-	if update.Path != "" && !keepExecutablePath {
+	if update.Path != "" && !keepPath {
 		base.Path = normalizePath(update.Path)
 	}
 	if update.TargetPath != "" {
 		base.TargetPath = normalizePath(update.TargetPath)
 	}
-	if update.Arguments != "" {
+	if update.Arguments != "" && (!keepShortcutPath || base.Arguments == "") {
 		base.Arguments = update.Arguments
 	}
 	if update.IconImage != "" {
@@ -479,7 +487,7 @@ func mergeAppEntry(base, update AppEntry) AppEntry {
 		base.IconSource = normalizePath(update.IconSource)
 		base.IconIndex = update.IconIndex
 	}
-	if update.Source != "" {
+	if update.Source != "" && (!keepShortcutPath || base.Source == "") {
 		base.Source = update.Source
 	}
 	return base
@@ -497,4 +505,14 @@ func shouldKeepExecutablePath(base, update AppEntry) bool {
 		baseTarget = base.Path
 	}
 	return samePath(baseTarget, update.TargetPath)
+}
+
+func shouldKeepShortcutPath(base, update AppEntry) bool {
+	if !strings.EqualFold(filepath.Ext(base.Path), ".lnk") || !strings.EqualFold(filepath.Ext(update.Path), ".lnk") {
+		return false
+	}
+	if update.TargetPath == "" || base.TargetPath == "" || samePath(base.Path, update.Path) {
+		return false
+	}
+	return samePath(base.TargetPath, update.TargetPath)
 }

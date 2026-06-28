@@ -429,12 +429,20 @@ function compactAppCatalog(apps) {
     exeTargets.add(appPathValueKey(app.targetPath || app.path));
   }
 
+  const shortcutTargets = new Set();
   return apps.filter((app) => {
     if (!String(app?.path || "").trim()) {
       return false;
     }
     if (isShortcutPath(app.path) && app.targetPath && exeTargets.has(appPathValueKey(app.targetPath))) {
       return false;
+    }
+    if (isShortcutPath(app.path) && app.targetPath) {
+      const key = appPathValueKey(app.targetPath);
+      if (shortcutTargets.has(key)) {
+        return false;
+      }
+      shortcutTargets.add(key);
     }
     return true;
   });
@@ -482,11 +490,15 @@ function removeOldAppPathAlias(merged, indexByKey, keepIndex, app) {
 
 function mergeAppEntry(base, update) {
   const keepExePath = shouldKeepExecutablePath(base, update);
+  const keepShortcutPath = shouldKeepShortcutPath(base, update);
+  const keepPath = keepExePath || keepShortcutPath;
   return {
     ...base,
     ...nonEmptyAppFields(update),
-    name: keepExePath && base.name ? base.name : update.name || base.name || "",
-    path: keepExePath ? base.path : update.path || base.path || "",
+    name: keepPath && base.name ? base.name : update.name || base.name || "",
+    path: keepPath ? base.path : update.path || base.path || "",
+    arguments: keepShortcutPath && base.arguments ? base.arguments : update.arguments || base.arguments || "",
+    source: keepShortcutPath && base.source ? base.source : update.source || base.source || "",
     iconImage: update.iconImage || base.iconImage || "",
   };
 }
@@ -511,6 +523,16 @@ function shouldKeepExecutablePath(base, update) {
   return appPathValueKey(base.targetPath || base.path) === appPathValueKey(update.targetPath);
 }
 
+function shouldKeepShortcutPath(base, update) {
+  if (!isShortcutPath(base?.path) || !isShortcutPath(update?.path) || !base?.targetPath || !update?.targetPath) {
+    return false;
+  }
+  if (appPathValueKey(base.path) === appPathValueKey(update.path)) {
+    return false;
+  }
+  return appPathValueKey(base.targetPath) === appPathValueKey(update.targetPath);
+}
+
 function appIdentityKeys(app) {
   const keys = [];
   const primary = appIdentityKey(app);
@@ -526,7 +548,7 @@ function appIdentityKeys(app) {
 
 function appIdentityKey(app) {
   if (app?.targetPath) {
-    return `target:${String(app.targetPath).toLowerCase()}\u0000${String(app.arguments || "").trim()}`;
+    return `target:${String(app.targetPath).toLowerCase()}`;
   }
   return appPathKey(app?.path);
 }

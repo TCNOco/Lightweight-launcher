@@ -82,7 +82,7 @@ func TestMergeAppEntriesDeduplicatesResolvedTargets(t *testing.T) {
 	}
 }
 
-func TestMergeAppEntriesKeepsDifferentShortcutArguments(t *testing.T) {
+func TestMergeAppEntriesDeduplicatesShortcutsWithDifferentArguments(t *testing.T) {
 	base := []AppEntry{
 		{Name: "App One", Path: `C:\Shortcuts\App One.lnk`},
 		{Name: "App Two", Path: `C:\Shortcuts\App Two.lnk`},
@@ -93,8 +93,11 @@ func TestMergeAppEntriesKeepsDifferentShortcutArguments(t *testing.T) {
 	}
 
 	merged := MergeAppEntries(base, updates)
-	if len(merged) != 2 {
-		t.Fatalf("merged count = %d, want 2: %#v", len(merged), merged)
+	if len(merged) != 1 {
+		t.Fatalf("merged count = %d, want 1: %#v", len(merged), merged)
+	}
+	if merged[0].Path != filepath.Clean(`C:\Shortcuts\App One.lnk`) {
+		t.Fatalf("path = %q, want first shortcut", merged[0].Path)
 	}
 }
 

@@ -77,6 +77,9 @@ func TestMergeAppEntriesDeduplicatesResolvedTargets(t *testing.T) {
 	if merged[0].TargetPath != filepath.Clean(`C:\Tools\App.exe`) {
 		t.Fatalf("target path = %q", merged[0].TargetPath)
 	}
+	if merged[0].Path != filepath.Clean(`C:\Tools\App.exe`) {
+		t.Fatalf("path = %q, want listed exe", merged[0].Path)
+	}
 }
 
 func TestMergeAppEntriesKeepsDifferentShortcutArguments(t *testing.T) {
@@ -111,5 +114,23 @@ func TestMergeAppEntriesDeduplicatesShortcutsWithSameTargetAndArguments(t *testi
 	}
 	if merged[0].Arguments != "--same" {
 		t.Fatalf("arguments = %q, want --same", merged[0].Arguments)
+	}
+}
+
+func TestMergeAppEntriesSkipsShortcutWhenTargetExecutableIsListed(t *testing.T) {
+	base := []AppEntry{
+		{Name: "App Shortcut", Path: `C:\Shortcuts\App.lnk`},
+		{Name: "App", Path: `C:\Tools\App.exe`, TargetPath: `C:\Tools\App.exe`},
+	}
+	updates := []AppEntry{
+		{Name: "App Shortcut", Path: `C:\Shortcuts\App.lnk`, TargetPath: `C:\Tools\App.exe`, Arguments: "--from-shortcut"},
+	}
+
+	merged := MergeAppEntries(base, updates)
+	if len(merged) != 1 {
+		t.Fatalf("merged count = %d, want 1: %#v", len(merged), merged)
+	}
+	if merged[0].Path != filepath.Clean(`C:\Tools\App.exe`) {
+		t.Fatalf("path = %q, want listed exe", merged[0].Path)
 	}
 }

@@ -69,6 +69,7 @@ type propertyInspectorResponse struct {
 	Target   string              `json:"target,omitempty"`
 	Settings *launcher.Settings  `json:"settings,omitempty"`
 	Apps     []launcher.AppEntry `json:"apps,omitempty"`
+	Done     bool                `json:"done,omitempty"`
 	Error    string              `json:"error,omitempty"`
 }
 
@@ -261,7 +262,7 @@ func (rt *runtime) pickStartIn(event streamDeckEvent, settings launcher.Settings
 func (rt *runtime) listApps(event streamDeckEvent) {
 	apps, err, done, started := rt.catalogSnapshot()
 	if len(apps) > 0 || err != nil || done {
-		response := propertyInspectorResponse{Event: "appsListed"}
+		response := propertyInspectorResponse{Event: "appsListed", Done: done}
 		if err != nil {
 			response.Error = err.Error()
 		} else {
@@ -301,30 +302,28 @@ func (rt *runtime) catalogSnapshot() ([]launcher.AppEntry, error, bool, bool) {
 
 func (rt *runtime) buildAppCatalog(event streamDeckEvent) {
 	candidates := launcher.StreamAppCandidates(appCandidateBatchSize, func(batch []launcher.AppEntry) {
-		rt.updateAppCatalog(event, "appsListed", batch, nil, false)
+		rt.updateAppCatalog(event, "appsListed", batch, nil, false, false)
 	})
-	if len(candidates) == 0 {
-		rt.updateAppCatalog(event, "appsListed", nil, nil, false)
-	}
+	rt.updateAppCatalog(event, "appsListed", nil, nil, false, true)
 
 	shortcutUpdates := launcher.ResolveAppShortcuts(candidates)
-	rt.updateAppCatalog(event, "appsUpdated", shortcutUpdates, nil, true)
+	rt.updateAppCatalog(event, "appsUpdated", shortcutUpdates, nil, true, true)
 }
 
-func (rt *runtime) updateAppCatalog(event streamDeckEvent, responseEvent string, updates []launcher.AppEntry, err error, done bool) {
+func (rt *runtime) updateAppCatalog(event streamDeckEvent, responseEvent string, updates []launcher.AppEntry, err error, catalogDone bool, responseDone bool) {
 	rt.mu.Lock()
 	rt.appCatalog = launcher.MergeAppEntries(rt.appCatalog, updates)
 	if err != nil {
 		rt.appCatalogErr = err
 	}
-	if done {
+	if catalogDone {
 		rt.appCatalogDone = true
 		rt.appCatalogBusy = false
 	}
 	apps := append([]launcher.AppEntry(nil), rt.appCatalog...)
 	rt.mu.Unlock()
 
-	response := propertyInspectorResponse{Event: responseEvent, Apps: apps}
+	response := propertyInspectorResponse{Event: responseEvent, Apps: apps, Done: responseDone}
 	if err != nil {
 		response.Error = err.Error()
 	}

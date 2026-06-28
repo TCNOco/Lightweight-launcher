@@ -28,8 +28,9 @@ if (-not $SkipTests) {
     go test ./...
     if (Get-Command node -ErrorAction SilentlyContinue) {
         node (Join-Path $root "tests\propertyinspector-context.test.js")
+        node (Join-Path $root "tests\propertyinspector-app-picker.test.js")
     } else {
-        Write-Warning "Node.js was not found; skipping property inspector context test."
+        Write-Warning "Node.js was not found; skipping property inspector tests."
     }
 }
 

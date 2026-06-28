@@ -18,7 +18,7 @@ const DEFAULT_SETTINGS = {
 };
 
 const DEFAULT_LABEL = "";
-const APP_ICON_BATCH_LIMIT = 80;
+const APP_ICON_BATCH_LIMIT = 32;
 
 let websocket = null;
 let action = null;
@@ -53,7 +53,9 @@ let appCatalog = [];
 let filteredApps = [];
 let appCatalogLoaded = false;
 let appCatalogLoading = false;
+let appCatalogFullyLoaded = false;
 let requestedAppIcons = new Set();
+let appIconRequestInFlight = false;
 
 function safeJsonParse(value) {
   if (value && typeof value === "object") {
@@ -240,6 +242,7 @@ function handleMessage(event) {
       return;
     }
     appCatalog = mergeAppCatalog(appCatalog, Array.isArray(payload.apps) ? payload.apps : []);
+    appCatalogFullyLoaded = appCatalogFullyLoaded || !!payload.done;
     appCatalogLoaded = true;
     renderAppList();
     return;
@@ -252,15 +255,19 @@ function handleMessage(event) {
       return;
     }
     appCatalog = mergeAppCatalog(appCatalog, Array.isArray(payload.apps) ? payload.apps : []);
+    appCatalogFullyLoaded = true;
     appCatalogLoaded = true;
     renderAppList();
     return;
   }
 
   if (payload.event === "appIconsLoaded") {
+    appIconRequestInFlight = false;
     updateAppIcons(Array.isArray(payload.apps) ? payload.apps : []);
     if (!elements.appPicker().hidden) {
       renderAppList();
+    } else {
+      requestNextAppIconBatch();
     }
     return;
   }
@@ -329,7 +336,7 @@ function renderAppList() {
     list.appendChild(renderAppItem(app));
   }
 
-  requestVisibleAppIcons();
+  requestNextAppIconBatch();
 }
 
 function renderAppItem(app) {
@@ -398,7 +405,7 @@ function mergeAppCatalog(base, updates) {
     addMergedApp(merged, indexByKey, update);
   }
 
-  const compacted = merged.filter((app) => String(app?.path || "").trim());
+  const compacted = compactAppCatalog(merged);
   compacted.sort((left, right) => {
     const nameResult = String(left.name || "").localeCompare(String(right.name || ""), undefined, {
       sensitivity: "base",
@@ -411,6 +418,26 @@ function mergeAppCatalog(base, updates) {
     });
   });
   return compacted;
+}
+
+function compactAppCatalog(apps) {
+  const exeTargets = new Set();
+  for (const app of apps) {
+    if (!app?.path || !isExePath(app.path)) {
+      continue;
+    }
+    exeTargets.add(appPathValueKey(app.targetPath || app.path));
+  }
+
+  return apps.filter((app) => {
+    if (!String(app?.path || "").trim()) {
+      return false;
+    }
+    if (isShortcutPath(app.path) && app.targetPath && exeTargets.has(appPathValueKey(app.targetPath))) {
+      return false;
+    }
+    return true;
+  });
 }
 
 function addMergedApp(merged, indexByKey, app) {
@@ -449,15 +476,17 @@ function removeOldAppPathAlias(merged, indexByKey, keepIndex, app) {
   if (oldIndex === keepIndex) {
     return;
   }
-  merged[keepIndex] = mergeAppEntry(merged[keepIndex], merged[oldIndex]);
   merged[oldIndex] = {};
   indexByKey.delete(oldKey);
 }
 
 function mergeAppEntry(base, update) {
+  const keepExePath = shouldKeepExecutablePath(base, update);
   return {
     ...base,
     ...nonEmptyAppFields(update),
+    name: keepExePath && base.name ? base.name : update.name || base.name || "",
+    path: keepExePath ? base.path : update.path || base.path || "",
     iconImage: update.iconImage || base.iconImage || "",
   };
 }
@@ -473,6 +502,13 @@ function nonEmptyAppFields(app) {
     out.iconIndex = app.iconIndex;
   }
   return out;
+}
+
+function shouldKeepExecutablePath(base, update) {
+  if (!isExePath(base?.path) || !isShortcutPath(update?.path) || !update?.targetPath) {
+    return false;
+  }
+  return appPathValueKey(base.targetPath || base.path) === appPathValueKey(update.targetPath);
 }
 
 function appIdentityKeys(app) {
@@ -499,14 +535,14 @@ function appPathKey(path) {
   return path ? `path:${String(path).toLowerCase()}` : "";
 }
 
-function requestVisibleAppIcons() {
-  if (!appCatalogLoaded || appCatalogLoading) {
+function requestNextAppIconBatch() {
+  if (!appCatalogLoaded || !appCatalogFullyLoaded || appCatalogLoading || appIconRequestInFlight) {
     return;
   }
 
   const apps = [];
-  for (const app of filteredApps) {
-    const key = appKey(app);
+  for (const app of appCatalog) {
+    const key = appIconRequestKey(app);
     if (!key || app.iconImage || !app.iconSource || requestedAppIcons.has(key)) {
       continue;
     }
@@ -524,14 +560,33 @@ function requestVisibleAppIcons() {
   if (apps.length === 0) {
     return;
   }
+  appIconRequestInFlight = true;
   sendToPlugin({
     event: "loadAppIcons",
     apps,
   });
 }
 
-function appKey(app) {
-  return String(app?.path || "").toLowerCase();
+function appIconRequestKey(app) {
+  const path = String(app?.path || "").trim();
+  const source = String(app?.iconSource || "").trim();
+  if (!path || !source) {
+    return "";
+  }
+  const index = Number.isInteger(app.iconIndex) ? app.iconIndex : 0;
+  return `${path.toLowerCase()}\u0000${source.toLowerCase()}\u0000${index}`;
+}
+
+function isExePath(path) {
+  return String(path || "").trim().toLowerCase().endsWith(".exe");
+}
+
+function isShortcutPath(path) {
+  return String(path || "").trim().toLowerCase().endsWith(".lnk");
+}
+
+function appPathValueKey(path) {
+  return String(path || "").trim().toLowerCase();
 }
 
 function handleAppPickerKeydown(event) {

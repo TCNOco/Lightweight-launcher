@@ -1,0 +1,154 @@
+const fs = require("fs");
+const vm = require("vm");
+const path = require("path");
+const assert = require("assert");
+
+const source = fs.readFileSync(
+  path.join(__dirname, "..", "co.tcno.streamdeck.lightweightlauncher.sdPlugin", "ui", "propertyinspector.js"),
+  "utf8"
+);
+
+const messages = [];
+const elements = new Map();
+
+for (const id of [
+  "appPath",
+  "startIn",
+  "arguments",
+  "browseApps",
+  "browseAppPath",
+  "browseStartIn",
+  "runAsAdmin",
+  "killExisting",
+  "startNoActivate",
+  "startHidden",
+  "useAppIcon",
+  "longPressToExit",
+  "status",
+  "appPicker",
+  "appSearch",
+  "closeAppPicker",
+  "appList",
+  "appListEmpty",
+]) {
+  elements.set(id, {
+    value: "",
+    checked: false,
+    hidden: id === "appPicker",
+    textContent: "",
+    innerHTML: "",
+    focus() {},
+    appendChild() {},
+    classList: {
+      remove() {},
+      add() {},
+    },
+    addEventListener() {},
+  });
+}
+
+const sandbox = {
+  console,
+  URLSearchParams,
+  Set,
+  JSON,
+  socketShim: {
+    readyState: 1,
+    send(message) {
+      messages.push(JSON.parse(message));
+    },
+  },
+  WebSocket: {
+    OPEN: 1,
+  },
+  window: {
+    location: { search: "" },
+    setTimeout() {},
+  },
+  document: {
+    getElementById: (id) => elements.get(id),
+    addEventListener() {},
+  },
+};
+
+vm.createContext(sandbox);
+vm.runInContext(source, sandbox);
+vm.runInContext(
+  `
+  websocket = socketShim;
+  propertyInspectorUUID = "propertyInspectorUUID";
+  action = "co.tcno.streamdeck.lightweightlauncher.process";
+  actionContext = "actionInstanceContext";
+  `,
+  sandbox
+);
+
+const merged = vm.runInContext(
+  `mergeAppCatalog(
+    ${JSON.stringify([
+      { name: "App", path: "C:\\Tools\\App.exe", targetPath: "C:\\Tools\\App.exe", iconSource: "C:\\Tools\\App.exe" },
+      { name: "App Shortcut", path: "C:\\Shortcuts\\App.lnk" },
+    ])},
+    ${JSON.stringify([
+      { name: "App Shortcut", path: "C:\\Shortcuts\\App.lnk", targetPath: "C:\\Tools\\App.exe", arguments: "--from-shortcut", iconSource: "C:\\Tools\\App.exe" },
+    ])}
+  )`,
+  sandbox
+);
+
+assert.strictEqual(merged.length, 1);
+assert.strictEqual(merged[0].path, "C:\\Tools\\App.exe");
+
+const apps = Array.from({ length: 35 }, (_, index) => {
+  const suffix = String(index).padStart(2, "0");
+  return {
+    name: `App ${suffix}`,
+    path: `C:\\Apps\\App${suffix}.exe`,
+    targetPath: `C:\\Apps\\App${suffix}.exe`,
+    iconSource: `C:\\Apps\\App${suffix}.exe`,
+    iconIndex: 0,
+  };
+});
+
+vm.runInContext(
+  `
+  appCatalog = ${JSON.stringify(apps)};
+  appCatalogLoaded = true;
+  appCatalogFullyLoaded = true;
+  appCatalogLoading = false;
+  requestedAppIcons = new Set();
+  appIconRequestInFlight = false;
+  requestNextAppIconBatch();
+  requestNextAppIconBatch();
+  `,
+  sandbox
+);
+
+assert.strictEqual(messages.length, 1);
+assert.strictEqual(messages[0].payload.event, "loadAppIcons");
+assert.strictEqual(messages[0].payload.apps.length, 32);
+assert.strictEqual(messages[0].payload.apps[0].path, "C:\\Apps\\App00.exe");
+
+sandbox.iconResponse = {
+  data: JSON.stringify({
+    event: "sendToPropertyInspector",
+    payload: {
+      event: "appIconsLoaded",
+      apps: [
+        {
+          path: "C:\\Apps\\App00.exe",
+          iconSource: "C:\\Apps\\App00.exe",
+          iconIndex: 0,
+          iconImage: "data:image/png;base64,AA==",
+        },
+      ],
+    },
+  }),
+};
+
+vm.runInContext("handleMessage(iconResponse)", sandbox);
+
+assert.strictEqual(messages.length, 2);
+assert.strictEqual(messages[1].payload.event, "loadAppIcons");
+assert.strictEqual(messages[1].payload.apps.length, 3);
+assert.strictEqual(messages[1].payload.apps[0].path, "C:\\Apps\\App32.exe");

@@ -388,25 +388,51 @@ func removeOldPathAlias(merged []AppEntry, indexByPath map[string]int, keepIndex
 	if !ok || oldIndex == keepIndex {
 		return
 	}
-	merged[keepIndex] = mergeAppEntry(merged[keepIndex], merged[oldIndex])
 	merged[oldIndex] = AppEntry{}
 	delete(indexByPath, oldKey)
 }
 
 func compactAppEntries(entries []AppEntry) []AppEntry {
+	exeTargets := make(map[string]struct{})
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.Path) == "" || !strings.EqualFold(filepath.Ext(entry.Path), ".exe") {
+			continue
+		}
+		targetPath := entry.TargetPath
+		if targetPath == "" {
+			targetPath = entry.Path
+		}
+		if key := appFileKey(targetPath); key != "" {
+			exeTargets[key] = struct{}{}
+		}
+	}
+
 	out := entries[:0]
 	for _, entry := range entries {
 		if strings.TrimSpace(entry.Path) == "" {
 			continue
+		}
+		if strings.EqualFold(filepath.Ext(entry.Path), ".lnk") && entry.TargetPath != "" {
+			if _, ok := exeTargets[appFileKey(entry.TargetPath)]; ok {
+				continue
+			}
 		}
 		out = append(out, entry)
 	}
 	return out
 }
 
+func appFileKey(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
+	return strings.ToLower(filepath.Clean(path))
+}
+
 func appIdentityKey(app AppEntry) string {
 	if app.TargetPath != "" {
-		return "target:" + strings.ToLower(filepath.Clean(app.TargetPath)) + "\x00" + strings.TrimSpace(app.Arguments)
+		return "target:" + appFileKey(app.TargetPath) + "\x00" + strings.TrimSpace(app.Arguments)
 	}
 	return appPathKey(app.Path)
 }
@@ -433,10 +459,11 @@ func appPathKey(path string) string {
 }
 
 func mergeAppEntry(base, update AppEntry) AppEntry {
-	if update.Name != "" {
+	keepExecutablePath := shouldKeepExecutablePath(base, update)
+	if update.Name != "" && (!keepExecutablePath || base.Name == "") {
 		base.Name = update.Name
 	}
-	if update.Path != "" {
+	if update.Path != "" && !keepExecutablePath {
 		base.Path = normalizePath(update.Path)
 	}
 	if update.TargetPath != "" {
@@ -456,4 +483,18 @@ func mergeAppEntry(base, update AppEntry) AppEntry {
 		base.Source = update.Source
 	}
 	return base
+}
+
+func shouldKeepExecutablePath(base, update AppEntry) bool {
+	if !strings.EqualFold(filepath.Ext(base.Path), ".exe") || !strings.EqualFold(filepath.Ext(update.Path), ".lnk") {
+		return false
+	}
+	if update.TargetPath == "" {
+		return false
+	}
+	baseTarget := base.TargetPath
+	if baseTarget == "" {
+		baseTarget = base.Path
+	}
+	return samePath(baseTarget, update.TargetPath)
 }

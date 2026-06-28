@@ -82,7 +82,7 @@ The Windows icon button beside **App path** crawls the Start Menu and Desktop fo
 ## Build Options
 
 ```powershell
-# Build amd64, run Go tests, run the property inspector test when Node is available
+# Build amd64, run Go tests, run the property inspector tests when Node is available
 .\scripts\build-plugin.ps1
 
 # Package without tests
@@ -96,7 +96,7 @@ The build script:
 
 - regenerates Stream Deck and executable icon assets;
 - runs `go test ./...`;
-- runs `tests\propertyinspector-context.test.js` when `node` is available;
+- runs the property inspector tests when `node` is available;
 - builds `co.tcno.streamdeck.lightweightlauncher.sdPlugin\bin\lightweight-launcher.exe`;
 - writes `dist\LightweightLauncher.streamDeckPlugin`.
 
@@ -109,6 +109,7 @@ $env:GOCACHE = Join-Path (Get-Location) ".gocache"
 $env:GOMODCACHE = Join-Path (Get-Location) ".gomodcache"
 go test ./...
 node .\tests\propertyinspector-context.test.js
+node .\tests\propertyinspector-app-picker.test.js
 ```
 
 ## Project Layout

@@ -233,7 +233,7 @@ function New-LauncherIco {
     $entries = @()
 
     foreach ($size in $sizes) {
-        $bitmap = New-LauncherBitmap -Size $size -FontPercent 36
+        $bitmap = New-LauncherBitmap -Size $size
         try {
             $entries += [pscustomobject]@{
                 Size = $size

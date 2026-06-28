@@ -139,6 +139,16 @@ func TestLauncherIcoUsesDIBBackedEntries(t *testing.T) {
 	}
 }
 
+func TestLauncherIcoTextMatchesPluginIcon(t *testing.T) {
+	root := repoRoot(t)
+	icoPath := filepath.Join(root, "cmd", "lightweight-launcher", "lightweight-launcher.ico")
+	pngPath := filepath.Join(root, "co.tcno.streamdeck.lightweightlauncher.sdPlugin", "imgs", "pluginIcon.png")
+
+	icoText := brightPixelBounds(t, icoPath, decodeIcoEntry(t, icoPath, 256))
+	pngText := brightPixelBounds(t, pngPath, decodeImage(t, pngPath))
+	assertBoundsClose(t, icoPath, icoText, pngPath, pngText)
+}
+
 func assertPNGSize(t *testing.T, root, manifestPath string, wantWidth, wantHeight int) {
 	t.Helper()
 	path := filepath.Join(root, "co.tcno.streamdeck.lightweightlauncher.sdPlugin", manifestPath+".png")
@@ -173,6 +183,167 @@ func assertPNGTransparentCorner(t *testing.T, root, manifestPath string) {
 	_, _, _, alpha := img.At(0, 0).RGBA()
 	if alpha != 0 {
 		t.Fatalf("%s corner alpha = %d, want 0", path, alpha)
+	}
+}
+
+type pixelBounds struct {
+	minX int
+	minY int
+	maxX int
+	maxY int
+}
+
+func (bounds pixelBounds) centerX() float64 {
+	return float64(bounds.minX+bounds.maxX) / 2
+}
+
+func (bounds pixelBounds) centerY() float64 {
+	return float64(bounds.minY+bounds.maxY) / 2
+}
+
+func (bounds pixelBounds) width() int {
+	return bounds.maxX - bounds.minX + 1
+}
+
+func (bounds pixelBounds) height() int {
+	return bounds.maxY - bounds.minY + 1
+}
+
+func decodeImage(t *testing.T, path string) image.Image {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer file.Close()
+
+	img, _, err := image.Decode(file)
+	if err != nil {
+		t.Fatalf("decode %s: %v", path, err)
+	}
+	return img
+}
+
+func decodeIcoEntry(t *testing.T, path string, wantSize int) image.Image {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	if len(data) < 6 {
+		t.Fatalf("%s is too small to be an ico file", path)
+	}
+	if binary.LittleEndian.Uint16(data[0:2]) != 0 || binary.LittleEndian.Uint16(data[2:4]) != 1 {
+		t.Fatalf("%s has an invalid ico header", path)
+	}
+
+	count := int(binary.LittleEndian.Uint16(data[4:6]))
+	for i := 0; i < count; i++ {
+		entryOffset := 6 + (i * 16)
+		if entryOffset+16 > len(data) {
+			t.Fatalf("%s icon entry %d is truncated", path, i)
+		}
+		width := iconEntrySize(data[entryOffset])
+		height := iconEntrySize(data[entryOffset+1])
+		size := int(binary.LittleEndian.Uint32(data[entryOffset+8 : entryOffset+12]))
+		imageOffset := int(binary.LittleEndian.Uint32(data[entryOffset+12 : entryOffset+16]))
+		if imageOffset+size > len(data) {
+			t.Fatalf("%s icon entry %d points outside the file", path, i)
+		}
+		if width == wantSize && height == wantSize {
+			return decodeIconDIB(t, path, data[imageOffset:imageOffset+size], wantSize)
+		}
+	}
+	t.Fatalf("%s does not contain a %dx%d icon entry", path, wantSize, wantSize)
+	return nil
+}
+
+func iconEntrySize(value byte) int {
+	if value == 0 {
+		return 256
+	}
+	return int(value)
+}
+
+func decodeIconDIB(t *testing.T, path string, data []byte, wantSize int) image.Image {
+	t.Helper()
+	if len(data) < 40 {
+		t.Fatalf("%s DIB entry is too small", path)
+	}
+	headerSize := int(binary.LittleEndian.Uint32(data[0:4]))
+	width := int(int32(binary.LittleEndian.Uint32(data[4:8])))
+	height := int(int32(binary.LittleEndian.Uint32(data[8:12])))
+	planes := binary.LittleEndian.Uint16(data[12:14])
+	bitCount := binary.LittleEndian.Uint16(data[14:16])
+	compression := binary.LittleEndian.Uint32(data[16:20])
+	if headerSize != 40 || planes != 1 || bitCount != 32 || compression != 0 {
+		t.Fatalf("%s DIB entry has unsupported header: size=%d planes=%d bits=%d compression=%d", path, headerSize, planes, bitCount, compression)
+	}
+	if height < 0 {
+		height = -height
+	} else {
+		height /= 2
+	}
+	if width != wantSize || height != wantSize {
+		t.Fatalf("%s DIB size = %dx%d, want %dx%d", path, width, height, wantSize, wantSize)
+	}
+
+	pixelOffset := headerSize
+	rowStride := width * 4
+	if len(data) < pixelOffset+(rowStride*height) {
+		t.Fatalf("%s DIB pixel data is truncated", path)
+	}
+
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		sourceY := height - 1 - y
+		for x := 0; x < width; x++ {
+			sourceOffset := pixelOffset + (sourceY * rowStride) + (x * 4)
+			targetOffset := img.PixOffset(x, y)
+			img.Pix[targetOffset] = data[sourceOffset+2]
+			img.Pix[targetOffset+1] = data[sourceOffset+1]
+			img.Pix[targetOffset+2] = data[sourceOffset]
+			img.Pix[targetOffset+3] = data[sourceOffset+3]
+		}
+	}
+	return img
+}
+
+func brightPixelBounds(t *testing.T, path string, img image.Image) pixelBounds {
+	t.Helper()
+	imageBounds := img.Bounds()
+	result := pixelBounds{
+		minX: imageBounds.Max.X,
+		minY: imageBounds.Max.Y,
+		maxX: imageBounds.Min.X,
+		maxY: imageBounds.Min.Y,
+	}
+	found := false
+	for y := imageBounds.Min.Y; y < imageBounds.Max.Y; y++ {
+		for x := imageBounds.Min.X; x < imageBounds.Max.X; x++ {
+			red, green, blue, alpha := img.At(x, y).RGBA()
+			if alpha > 0x8000 && red > 0xe600 && green > 0xe600 && blue > 0xe600 {
+				found = true
+				result.minX = min(result.minX, x)
+				result.minY = min(result.minY, y)
+				result.maxX = max(result.maxX, x)
+				result.maxY = max(result.maxY, y)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("%s has no bright LL pixels", path)
+	}
+	return result
+}
+
+func assertBoundsClose(t *testing.T, path string, got pixelBounds, wantPath string, want pixelBounds) {
+	t.Helper()
+	if math.Abs(got.centerX()-want.centerX()) > 1 ||
+		math.Abs(got.centerY()-want.centerY()) > 1 ||
+		math.Abs(float64(got.width()-want.width())) > 1 ||
+		math.Abs(float64(got.height()-want.height())) > 1 {
+		t.Fatalf("%s LL bounds = %+v, want close to %s bounds %+v", path, got, wantPath, want)
 	}
 }
 

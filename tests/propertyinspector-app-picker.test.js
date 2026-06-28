@@ -114,7 +114,7 @@ const shortcutOnlyMerged = vm.runInContext(
 );
 
 assert.strictEqual(shortcutOnlyMerged.length, 1);
-assert.strictEqual(shortcutOnlyMerged[0].path, "C:\\Desktop\\App One.lnk");
+assert.strictEqual(shortcutOnlyMerged[0].path, "C:\\Tools\\App.exe");
 
 const apps = Array.from({ length: 35 }, (_, index) => {
   const suffix = String(index).padStart(2, "0");

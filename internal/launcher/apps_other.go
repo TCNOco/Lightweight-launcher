@@ -8,11 +8,13 @@ type AppEntry struct {
 	Name       string `json:"name"`
 	Path       string `json:"path"`
 	TargetPath string `json:"targetPath,omitempty"`
+	StartIn    string `json:"startIn,omitempty"`
 	Arguments  string `json:"arguments,omitempty"`
 	IconImage  string `json:"iconImage,omitempty"`
 	IconSource string `json:"iconSource,omitempty"`
 	IconIndex  int    `json:"iconIndex,omitempty"`
 	Source     string `json:"source,omitempty"`
+	Shortcut   string `json:"shortcut,omitempty"`
 }
 
 func ListInstalledApps() ([]AppEntry, error) {

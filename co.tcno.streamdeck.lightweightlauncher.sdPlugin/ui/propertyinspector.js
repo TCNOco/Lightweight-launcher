@@ -292,9 +292,11 @@ function openAppPicker() {
   renderAppList();
   window.setTimeout(() => elements.appSearch().focus(), 0);
 
-  if (!appCatalogLoaded && !appCatalogLoading) {
+  if (!appCatalogLoading) {
     appCatalogLoading = true;
-    renderAppListMessage("Loading apps...");
+    if (!appCatalogLoaded) {
+      renderAppListMessage("Loading apps...");
+    }
     sendToPlugin({
       event: "listApps",
     });
@@ -381,11 +383,15 @@ function selectCatalogApp(app) {
 
   closeAppPicker();
   elements.appPath().value = app.path;
+  elements.startIn().value = app.startIn || "";
+  elements.args().value = app.arguments || "";
   settings.resolvedPath = "";
   settings.scriptPath = "";
-  settings.iconImage = "";
-  settings.iconSource = "";
-  settings.iconIndex = 0;
+  settings.iconImage = app.iconImage || "";
+  settings.iconSource = app.iconSource || "";
+  settings.iconIndex = Number.isInteger(app.iconIndex) ? app.iconIndex : 0;
+  settings.startInEdited = false;
+  settings.argumentsEdited = false;
   persistSettings();
   sendResolvedPathRequest();
 }
@@ -449,6 +455,7 @@ function compactAppCatalog(apps) {
 }
 
 function addMergedApp(merged, indexByKey, app) {
+  app = normalizeCatalogApp(app);
   if (!app || !app.path) {
     return;
   }
@@ -475,7 +482,7 @@ function removeOldAppPathAlias(merged, indexByKey, keepIndex, app) {
   if (!app?.targetPath) {
     return;
   }
-  const oldKey = appPathKey(app.path);
+  const oldKey = appPathKey(app.shortcut || app.path);
   const newKey = appIdentityKey(app);
   if (!oldKey || oldKey === newKey || !indexByKey.has(oldKey)) {
     return;
@@ -486,6 +493,20 @@ function removeOldAppPathAlias(merged, indexByKey, keepIndex, app) {
   }
   merged[oldIndex] = {};
   indexByKey.delete(oldKey);
+}
+
+function normalizeCatalogApp(app) {
+  if (!app || typeof app !== "object") {
+    return app;
+  }
+  if (!isShortcutPath(app.path) || !app.targetPath || !isExePath(app.targetPath)) {
+    return app;
+  }
+  return {
+    ...app,
+    path: app.targetPath,
+    shortcut: app.shortcut || app.path,
+  };
 }
 
 function mergeAppEntry(base, update) {
@@ -505,7 +526,7 @@ function mergeAppEntry(base, update) {
 
 function nonEmptyAppFields(app) {
   const out = {};
-  for (const key of ["name", "path", "targetPath", "arguments", "iconSource", "source"]) {
+  for (const key of ["name", "path", "targetPath", "startIn", "arguments", "iconSource", "source", "shortcut"]) {
     if (app[key]) {
       out[key] = app[key];
     }
@@ -517,7 +538,7 @@ function nonEmptyAppFields(app) {
 }
 
 function shouldKeepExecutablePath(base, update) {
-  if (!isExePath(base?.path) || !isShortcutPath(update?.path) || !update?.targetPath) {
+  if (!isExePath(base?.path) || !update?.shortcut || !update?.targetPath) {
     return false;
   }
   return appPathValueKey(base.targetPath || base.path) === appPathValueKey(update.targetPath);
@@ -542,6 +563,10 @@ function appIdentityKeys(app) {
   const pathKey = appPathKey(app.path);
   if (pathKey && pathKey !== primary) {
     keys.push(pathKey);
+  }
+  const shortcutKey = appPathKey(app.shortcut);
+  if (shortcutKey && !keys.includes(shortcutKey)) {
+    keys.push(shortcutKey);
   }
   return keys;
 }

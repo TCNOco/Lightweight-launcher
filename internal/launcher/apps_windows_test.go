@@ -46,6 +46,75 @@ func TestListInstalledAppsScansStartMenuAndDesktop(t *testing.T) {
 	}
 }
 
+func TestListInstalledAppsResolvesShortcutsToExecutableEntries(t *testing.T) {
+	dir := t.TempDir()
+	appData := filepath.Join(dir, "appdata")
+	userProfile := filepath.Join(dir, "profile")
+	public := filepath.Join(dir, "public")
+	programData := filepath.Join(dir, "programdata")
+
+	t.Setenv("APPDATA", appData)
+	t.Setenv("PROGRAMDATA", programData)
+	t.Setenv("USERPROFILE", userProfile)
+	t.Setenv("PUBLIC", public)
+	t.Setenv("OneDrive", "")
+	t.Setenv("OneDriveConsumer", "")
+	t.Setenv("OneDriveCommercial", "")
+
+	target := filepath.Join(dir, "Tools", "App.exe")
+	otherTarget := filepath.Join(dir, "Tools", "Other.exe")
+	writeTestFile(t, target, "")
+	writeTestFile(t, otherTarget, "")
+
+	startMenu := filepath.Join(appData, "Microsoft", "Windows", "Start Menu", "Programs")
+	desktop := filepath.Join(userProfile, "Desktop")
+	workDir := filepath.Join(dir, "Work")
+	if err := os.MkdirAll(startMenu, 0o755); err != nil {
+		t.Fatalf("make start menu dir: %v", err)
+	}
+	if err := os.MkdirAll(desktop, 0o755); err != nil {
+		t.Fatalf("make desktop dir: %v", err)
+	}
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatalf("make working dir: %v", err)
+	}
+	if err := createShortcut(filepath.Join(startMenu, "App.lnk"), target, "--from-start", workDir); err != nil {
+		t.Fatalf("create start menu shortcut: %v", err)
+	}
+	if err := createShortcut(filepath.Join(desktop, "App Duplicate.lnk"), target, "--from-desktop", workDir); err != nil {
+		t.Fatalf("create desktop shortcut: %v", err)
+	}
+	if err := createShortcut(filepath.Join(desktop, "Other.lnk"), otherTarget, "", filepath.Dir(otherTarget)); err != nil {
+		t.Fatalf("create other shortcut: %v", err)
+	}
+
+	apps, err := ListInstalledApps()
+	if err != nil {
+		t.Fatalf("ListInstalledApps returned error: %v", err)
+	}
+	if len(apps) != 2 {
+		t.Fatalf("app count = %d, want 2: %#v", len(apps), apps)
+	}
+	for _, app := range apps {
+		if filepath.Ext(app.Path) == ".lnk" {
+			t.Fatalf("shortcut path leaked into app list: %#v", app)
+		}
+	}
+	app := findTestApp(apps, target)
+	if app.Path != filepath.Clean(target) {
+		t.Fatalf("app path = %q, want target exe", app.Path)
+	}
+	if app.Shortcut == "" || filepath.Ext(app.Shortcut) != ".lnk" {
+		t.Fatalf("shortcut provenance missing: %#v", app)
+	}
+	if app.Arguments != "--from-start" {
+		t.Fatalf("arguments = %q, want first shortcut args", app.Arguments)
+	}
+	if app.StartIn != filepath.Clean(workDir) {
+		t.Fatalf("start in = %q, want shortcut working dir", app.StartIn)
+	}
+}
+
 func TestAppEntryFromPathRejectsUnsupportedFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "readme.txt")
 	if err := os.WriteFile(path, []byte("not an app"), 0o644); err != nil {
@@ -96,8 +165,8 @@ func TestMergeAppEntriesDeduplicatesShortcutsWithDifferentArguments(t *testing.T
 	if len(merged) != 1 {
 		t.Fatalf("merged count = %d, want 1: %#v", len(merged), merged)
 	}
-	if merged[0].Path != filepath.Clean(`C:\Shortcuts\App One.lnk`) {
-		t.Fatalf("path = %q, want first shortcut", merged[0].Path)
+	if merged[0].Path != filepath.Clean(`C:\Tools\App.exe`) {
+		t.Fatalf("path = %q, want resolved exe", merged[0].Path)
 	}
 }
 
@@ -136,4 +205,13 @@ func TestMergeAppEntriesSkipsShortcutWhenTargetExecutableIsListed(t *testing.T) 
 	if merged[0].Path != filepath.Clean(`C:\Tools\App.exe`) {
 		t.Fatalf("path = %q, want listed exe", merged[0].Path)
 	}
+}
+
+func findTestApp(apps []AppEntry, path string) AppEntry {
+	for _, app := range apps {
+		if filepath.Clean(app.Path) == filepath.Clean(path) {
+			return app
+		}
+	}
+	return AppEntry{}
 }

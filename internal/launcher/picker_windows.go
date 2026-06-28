@@ -40,7 +40,7 @@ var (
 	iidIFileOpenDialog     = syscall.GUID{Data1: 0xD57C7288, Data2: 0xD4AD, Data3: 0x4768, Data4: [8]byte{0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60}}
 	iidIShellItem          = syscall.GUID{Data1: 0x43826D1E, Data2: 0xE718, Data3: 0x42EE, Data4: [8]byte{0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE}}
 	appPickerFilterName, _ = syscall.UTF16PtrFromString("Programs and scripts")
-	appPickerFilterSpec, _ = syscall.UTF16PtrFromString("*.exe;*.lnk;*.ps1;*.bat;*.cmd")
+	appPickerFilterSpec, _ = syscall.UTF16PtrFromString("*.exe;*.lnk;*.ps1;*.bat;*.cmd;*.ahk")
 )
 
 type fileOpenDialog struct {

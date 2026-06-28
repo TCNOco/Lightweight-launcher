@@ -2,7 +2,10 @@
 
 package launcher
 
-import "testing"
+import (
+	"path/filepath"
+	"testing"
+)
 
 func TestLaunchCommandForScripts(t *testing.T) {
 	file, params, err := launchCommand(`C:\Tools\script.ps1`, `-A "one two"`)
@@ -32,5 +35,28 @@ func TestQuoteWindowsArg(t *testing.T) {
 	got := quoteWindowsArg(`C:\Path With Spaces\tool\`)
 	if got != `"C:\Path With Spaces\tool\\"` {
 		t.Fatalf("quoted arg = %q", got)
+	}
+}
+
+func TestLaunchCommandForAutoHotkeyScript(t *testing.T) {
+	dir := t.TempDir()
+	ahkExe := filepath.Join(dir, "AutoHotkey", "v2", "AutoHotkey64.exe")
+	writeTestFile(t, ahkExe, "")
+	t.Setenv("ProgramFiles", dir)
+	t.Setenv("ProgramW6432", "")
+	t.Setenv("ProgramFiles(x86)", "")
+	t.Setenv("LOCALAPPDATA", "")
+
+	scriptPath := filepath.Join(dir, "script.ahk")
+	writeTestFile(t, scriptPath, "#Requires AutoHotkey v2.0")
+	file, params, err := launchCommand(scriptPath, "one two")
+	if err != nil {
+		t.Fatalf("launchCommand returned error: %v", err)
+	}
+	if file != filepath.Clean(ahkExe) {
+		t.Fatalf("file = %q", file)
+	}
+	if params != quoteWindowsArg(filepath.Clean(scriptPath))+" one two" {
+		t.Fatalf("params = %q", params)
 	}
 }

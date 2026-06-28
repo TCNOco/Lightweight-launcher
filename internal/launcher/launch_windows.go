@@ -57,6 +57,12 @@ func launchCommand(target, args string) (file string, params string, err error) 
 		return powershellHostPath(), scriptHostArguments(".ps1", target, parsedArgs), nil
 	case ".bat", ".cmd":
 		return commandPromptHostPath(), scriptHostArguments(filepath.Ext(target), target, args), nil
+	case ".ahk":
+		hostPath, err := autoHotkeyHostPath(target)
+		if err != nil {
+			return "", "", err
+		}
+		return hostPath, scriptHostArguments(".ahk", target, args), nil
 	default:
 		return target, args, nil
 	}

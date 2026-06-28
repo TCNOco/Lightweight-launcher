@@ -67,9 +67,12 @@ sandbox.connectElgatoStreamDeckSocket(
 );
 sandbox.socket.onopen();
 sandbox.sendToPlugin({ event: "pickAppPath", settings: {} });
+sandbox.setSettings({ appPath: "C:\\Windows\\System32\\notepad.exe" });
 
 assert.strictEqual(messages[0].event, "registerPropertyInspector");
 assert.strictEqual(messages[0].uuid, "propertyInspectorUUID");
 assert.strictEqual(messages[1].event, "sendToPlugin");
-assert.strictEqual(messages[1].context, "actionInstanceContext");
+assert.strictEqual(messages[1].context, "propertyInspectorUUID");
 assert.strictEqual(messages[1].action, "co.tcno.streamdeck.lightweightlauncher.process");
+assert.strictEqual(messages[2].event, "setSettings");
+assert.strictEqual(messages[2].context, "propertyInspectorUUID");

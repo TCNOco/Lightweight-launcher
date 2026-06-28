@@ -14,9 +14,8 @@ const DEFAULT_SETTINGS = {
 const DEFAULT_LABEL = "Waiting for Stream Deck...";
 
 let websocket = null;
-let actionContext = null;
 let action = null;
-let registrationUUID = null;
+let propertyInspectorUUID = null;
 let registerEvent = null;
 
 const elements = {
@@ -79,15 +78,15 @@ function sendToPlugin(payload) {
     return;
   }
 
-  if (!actionContext || !action) {
-    renderStatus("Action context is not ready.", "error");
+  if (!propertyInspectorUUID || !action) {
+    renderStatus("Property inspector context is not ready.", "error");
     return;
   }
 
   websocket.send(
     JSON.stringify({
       event: "sendToPlugin",
-      context: actionContext,
+      context: propertyInspectorUUID,
       action,
       payload,
     })
@@ -95,14 +94,14 @@ function sendToPlugin(payload) {
 }
 
 function setSettings(settingsPayload) {
-  if (!websocket || websocket.readyState !== WebSocket.OPEN || !actionContext) {
+  if (!websocket || websocket.readyState !== WebSocket.OPEN || !propertyInspectorUUID) {
     return;
   }
 
   websocket.send(
     JSON.stringify({
       event: "setSettings",
-      context: actionContext,
+      context: propertyInspectorUUID,
       payload: settingsPayload,
     })
   );
@@ -264,15 +263,11 @@ function connectElgatoStreamDeckSocket(
     return;
   }
 
-  registrationUUID = inPluginUUID || safeQs("pluginUUID");
+  propertyInspectorUUID = inPluginUUID || safeQs("pluginUUID");
   registerEvent = inRegisterEvent || safeQs("registerEvent");
   action = safeQs("action") || "co.tcno.streamdeck.lightweightlauncher.process";
 
   const actionInfo = safeJsonParse(inActionInfo) || safeJsonParse(safeQs("actionInfo")) || {};
-  if (actionInfo?.context) {
-    actionContext = actionInfo.context;
-  }
-
   if (actionInfo?.action) {
     action = actionInfo.action;
   }
@@ -292,7 +287,7 @@ function connectElgatoStreamDeckSocket(
     websocket.send(
       JSON.stringify({
         event: registerEvent || "registerPropertyInspector",
-        uuid: registrationUUID,
+        uuid: propertyInspectorUUID,
       })
     );
   };

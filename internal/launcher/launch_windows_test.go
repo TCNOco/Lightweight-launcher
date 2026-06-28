@@ -31,6 +31,33 @@ func TestLaunchCommandForScripts(t *testing.T) {
 	}
 }
 
+func TestShowCommandForHiddenLaunch(t *testing.T) {
+	if got := showCommand(Settings{StartHidden: true}, false); got != swShowMinimized {
+		t.Fatalf("hidden app show command = %d, want %d", got, swShowMinimized)
+	}
+	if got := showCommand(Settings{StartHidden: true, StartNoActivate: true}, false); got != swShowMinNoActive {
+		t.Fatalf("hidden no-activate app show command = %d, want %d", got, swShowMinNoActive)
+	}
+	if got := showCommand(Settings{StartHidden: true}, true); got != swHide {
+		t.Fatalf("hidden script show command = %d, want %d", got, swHide)
+	}
+	if got := showCommand(Settings{StartNoActivate: true}, false); got != swShowNoActivate {
+		t.Fatalf("no-activate show command = %d, want %d", got, swShowNoActivate)
+	}
+}
+
+func TestIsScriptLaunch(t *testing.T) {
+	if !isScriptLaunch(Settings{ScriptPath: `C:\Tools\script.ps1`}, powershellHostPath()) {
+		t.Fatal("resolved script host was not treated as a script launch")
+	}
+	if !isScriptLaunch(Settings{}, `C:\Tools\script.cmd`) {
+		t.Fatal("direct script path was not treated as a script launch")
+	}
+	if isScriptLaunch(Settings{}, `C:\Tools\app.exe`) {
+		t.Fatal("executable was treated as a script launch")
+	}
+}
+
 func TestQuoteWindowsArg(t *testing.T) {
 	got := quoteWindowsArg(`C:\Path With Spaces\tool\`)
 	if got != `"C:\Path With Spaces\tool\\"` {

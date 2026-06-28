@@ -4,6 +4,7 @@ package launcher
 
 import (
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -12,8 +13,12 @@ import (
 )
 
 const (
-	swShowNormal     = 1
-	swShowNoActivate = 4
+	swHide            = 0
+	swShowNormal      = 1
+	swShowMinimized   = 2
+	swShowNoActivate  = 4
+	swShowMinNoActive = 7
+	createNoWindow    = 0x08000000
 )
 
 var shellExecuteW = syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW")
@@ -35,16 +40,17 @@ func Launch(settings Settings) error {
 		return err
 	}
 	dir := firstNonEmpty(settings.StartIn, filepath.Dir(target))
+	scriptLaunch := isScriptLaunch(settings, target)
+	if settings.StartHidden && scriptLaunch && !settings.RunAsAdmin {
+		return createProcessNoWindow(file, params, dir)
+	}
+
 	verb := "open"
 	if settings.RunAsAdmin {
 		verb = "runas"
 	}
-	show := swShowNormal
-	if settings.StartNoActivate {
-		show = swShowNoActivate
-	}
 
-	return shellExecute(verb, file, params, dir, show)
+	return shellExecute(verb, file, params, dir, showCommand(settings, scriptLaunch))
 }
 
 func launchCommand(target, args string) (file string, params string, err error) {
@@ -66,6 +72,51 @@ func launchCommand(target, args string) (file string, params string, err error) 
 	default:
 		return target, args, nil
 	}
+}
+
+func isScriptLaunch(settings Settings, target string) bool {
+	return settings.ScriptPath != "" || isScriptExtension(filepath.Ext(target))
+}
+
+func showCommand(settings Settings, scriptLaunch bool) int {
+	if settings.StartHidden {
+		if scriptLaunch {
+			return swHide
+		}
+		if settings.StartNoActivate {
+			return swShowMinNoActive
+		}
+		return swShowMinimized
+	}
+	if settings.StartNoActivate {
+		return swShowNoActivate
+	}
+	return swShowNormal
+}
+
+func createProcessNoWindow(file, params, dir string) error {
+	var args []string
+	if strings.TrimSpace(params) != "" {
+		var err error
+		args, err = splitWindowsCommandLine(params)
+		if err != nil {
+			return err
+		}
+	}
+
+	cmd := exec.Command(file, args...)
+	cmd.Dir = dir
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: createNoWindow,
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	if cmd.Process == nil {
+		return nil
+	}
+	return cmd.Process.Release()
 }
 
 func shellExecute(verb, file, params, dir string, show int) error {

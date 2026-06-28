@@ -7,6 +7,7 @@ const DEFAULT_SETTINGS = {
   runAsAdmin: false,
   killExisting: false,
   startNoActivate: false,
+  startHidden: false,
   longPressToExit: false,
   startInEdited: false,
   argumentsEdited: false,
@@ -28,6 +29,7 @@ const elements = {
   runAsAdmin: () => document.getElementById("runAsAdmin"),
   killExisting: () => document.getElementById("killExisting"),
   startNoActivate: () => document.getElementById("startNoActivate"),
+  startHidden: () => document.getElementById("startHidden"),
   longPressToExit: () => document.getElementById("longPressToExit"),
   status: () => document.getElementById("status"),
 };
@@ -57,6 +59,7 @@ function currentActionSettings() {
     runAsAdmin: elements.runAsAdmin().checked,
     killExisting: elements.killExisting().checked,
     startNoActivate: elements.startNoActivate().checked,
+    startHidden: elements.startHidden().checked,
     longPressToExit: elements.longPressToExit().checked,
     startInEdited: !!settings.startInEdited,
     argumentsEdited: !!settings.argumentsEdited,
@@ -139,6 +142,7 @@ function applySettings(next) {
   elements.runAsAdmin().checked = !!merged.runAsAdmin;
   elements.killExisting().checked = !!merged.killExisting;
   elements.startNoActivate().checked = !!merged.startNoActivate;
+  elements.startHidden().checked = !!merged.startHidden;
   elements.longPressToExit().checked = !!merged.longPressToExit;
 
   if (!settings.appPath) {
@@ -249,7 +253,13 @@ function bindInputs() {
     persistSettings();
   });
 
-  [elements.runAsAdmin(), elements.killExisting(), elements.startNoActivate(), elements.longPressToExit()].forEach(
+  [
+    elements.runAsAdmin(),
+    elements.killExisting(),
+    elements.startNoActivate(),
+    elements.startHidden(),
+    elements.longPressToExit(),
+  ].forEach(
     (el) => el.addEventListener("change", persistSettings)
   );
 }

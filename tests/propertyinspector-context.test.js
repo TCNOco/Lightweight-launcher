@@ -18,6 +18,7 @@ for (const id of [
   "runAsAdmin",
   "killExisting",
   "startNoActivate",
+  "startHidden",
   "longPressToExit",
   "status",
 ]) {
@@ -91,6 +92,8 @@ assert.strictEqual(messages[1].context, "propertyInspectorUUID");
 assert.strictEqual(messages[1].action, "co.tcno.streamdeck.lightweightlauncher.process");
 assert.strictEqual(messages[2].event, "setSettings");
 assert.strictEqual(messages[2].context, "propertyInspectorUUID");
+elements.get("startHidden").checked = true;
+assert.strictEqual(sandbox.currentActionSettings().startHidden, true);
 sandbox.renderStatus("Something failed.", "error");
 assert.strictEqual(status.hidden, false);
 assert.strictEqual(status.textContent, "Something failed.");

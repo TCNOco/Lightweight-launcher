@@ -9,6 +9,7 @@ type Settings struct {
 	RunAsAdmin      bool   `json:"runAsAdmin,omitempty"`
 	KillExisting    bool   `json:"killExisting,omitempty"`
 	StartNoActivate bool   `json:"startNoActivate,omitempty"`
+	StartHidden     bool   `json:"startHidden,omitempty"`
 	LongPressToExit bool   `json:"longPressToExit,omitempty"`
 	StartInEdited   bool   `json:"startInEdited,omitempty"`
 	ArgumentsEdited bool   `json:"argumentsEdited,omitempty"`

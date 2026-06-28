@@ -37,6 +37,7 @@ The property inspector accepts normal Windows paths. If you choose a shortcut or
 - `Kill existing instances` stops matching processes before launch.
 - Script killing matches the script path in the command line, so it does not kill every `powershell.exe` or `cmd.exe`.
 - `Start without tabbing in` requests `SW_SHOWNOACTIVATE` through `ShellExecuteW`.
+- `Start hidden` launches normal apps minimized and starts script hosts with no console window.
 - The file and folder buttons open native Windows pickers from the plugin process.
 
 ## Install

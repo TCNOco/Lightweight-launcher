@@ -9,7 +9,7 @@ func TestLaunchCommandForScripts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("launchCommand returned error: %v", err)
 	}
-	if file != "powershell.exe" {
+	if file != powershellHostPath() {
 		t.Fatalf("file = %q", file)
 	}
 	if params != `-NoProfile -ExecutionPolicy Bypass -File "C:\Tools\script.ps1" "-A" "one two"` {
@@ -20,10 +20,10 @@ func TestLaunchCommandForScripts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("launchCommand returned error: %v", err)
 	}
-	if file != `C:\Tools\script.bat` {
+	if file != commandPromptHostPath() {
 		t.Fatalf("file = %q", file)
 	}
-	if params != "--flag" {
+	if params != `/D /C call "C:\Tools\script.bat" --flag` {
 		t.Fatalf("params = %q", params)
 	}
 }

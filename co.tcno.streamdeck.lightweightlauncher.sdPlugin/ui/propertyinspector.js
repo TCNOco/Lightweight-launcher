@@ -1,6 +1,7 @@
 const DEFAULT_SETTINGS = {
   appPath: "",
   resolvedPath: "",
+  scriptPath: "",
   startIn: "",
   arguments: "",
   runAsAdmin: false,
@@ -50,6 +51,7 @@ function currentActionSettings() {
   return {
     appPath: elements.appPath().value.trim(),
     resolvedPath: settings.resolvedPath || "",
+    scriptPath: settings.scriptPath || "",
     startIn: elements.startIn().value.trim(),
     arguments: elements.args().value.trim(),
     runAsAdmin: elements.runAsAdmin().checked,

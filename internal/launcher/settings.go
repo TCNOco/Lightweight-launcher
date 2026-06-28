@@ -3,6 +3,7 @@ package launcher
 type Settings struct {
 	AppPath         string `json:"appPath,omitempty"`
 	ResolvedPath    string `json:"resolvedPath,omitempty"`
+	ScriptPath      string `json:"scriptPath,omitempty"`
 	StartIn         string `json:"startIn,omitempty"`
 	Arguments       string `json:"arguments,omitempty"`
 	RunAsAdmin      bool   `json:"runAsAdmin,omitempty"`

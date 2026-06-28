@@ -10,28 +10,37 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 	"unicode/utf16"
 )
 
 func KillExisting(settings Settings) error {
+	target, scriptPath, err := killTargetPaths(settings)
+	if err != nil {
+		return err
+	}
+	return runKillScript(target, scriptPath, os.Getpid())
+}
+
+func killTargetPaths(settings Settings) (string, string, error) {
 	target := settings.ResolvedPath
 	if target == "" {
 		target = settings.AppPath
 	}
 	target = normalizePath(target)
 	if target == "" {
-		return errors.New("missing kill target")
+		return "", "", errors.New("missing kill target")
 	}
 
-	scriptPath := ""
-	switch strings.ToLower(filepath.Ext(target)) {
-	case ".ps1", ".bat", ".cmd":
+	scriptPath := normalizePath(settings.ScriptPath)
+	if scriptPath == "" && isScriptExtension(filepath.Ext(target)) {
 		scriptPath = target
 	}
+	if scriptPath != "" {
+		target = ""
+	}
 
-	return runKillScript(target, scriptPath, os.Getpid())
+	return target, scriptPath, nil
 }
 
 func runKillScript(targetPath, scriptPath string, currentPID int) error {
@@ -47,7 +56,7 @@ $script = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s'))
 $current = %d
 Get-CimInstance Win32_Process | Where-Object {
   $_.ProcessId -ne $current -and (
-    ($_.ExecutablePath -and [string]::Equals($_.ExecutablePath, $target, [StringComparison]::OrdinalIgnoreCase)) -or
+    ($target -and $_.ExecutablePath -and [string]::Equals($_.ExecutablePath, $target, [StringComparison]::OrdinalIgnoreCase)) -or
     ($script -and $_.CommandLine -and $_.CommandLine.IndexOf($script, [StringComparison]::OrdinalIgnoreCase) -ge 0)
   )
 } | ForEach-Object {

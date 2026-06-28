@@ -54,9 +54,9 @@ func launchCommand(target, args string) (file string, params string, err error) 
 		if err != nil {
 			return "", "", err
 		}
-		return "powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File " + quoteWindowsArg(target) + appendArgs(parsedArgs), nil
+		return powershellHostPath(), scriptHostArguments(".ps1", target, parsedArgs), nil
 	case ".bat", ".cmd":
-		return target, args, nil
+		return commandPromptHostPath(), scriptHostArguments(filepath.Ext(target), target, args), nil
 	default:
 		return target, args, nil
 	}
@@ -90,46 +90,6 @@ func utf16PtrOrNil(value string) uintptr {
 		return 0
 	}
 	return utf16Ptr(value)
-}
-
-func quoteWindowsArg(value string) string {
-	if value == "" {
-		return `""`
-	}
-
-	var builder strings.Builder
-	builder.WriteByte('"')
-
-	backslashes := 0
-	for _, item := range value {
-		switch item {
-		case '\\':
-			backslashes++
-		case '"':
-			builder.WriteString(strings.Repeat(`\`, backslashes*2+1))
-			builder.WriteRune(item)
-			backslashes = 0
-		default:
-			if backslashes > 0 {
-				builder.WriteString(strings.Repeat(`\`, backslashes))
-				backslashes = 0
-			}
-			builder.WriteRune(item)
-		}
-	}
-
-	if backslashes > 0 {
-		builder.WriteString(strings.Repeat(`\`, backslashes*2))
-	}
-	builder.WriteByte('"')
-	return builder.String()
-}
-
-func appendArgs(args string) string {
-	if strings.TrimSpace(args) == "" {
-		return ""
-	}
-	return " " + strings.TrimSpace(args)
 }
 
 func quoteWindowsArgs(commandLine string) (string, error) {

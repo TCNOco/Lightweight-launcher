@@ -43,6 +43,41 @@ func TestResolveShortcut(t *testing.T) {
 	}
 }
 
+func TestResolveSettingsExpandsShortcutIntoLaunchSettings(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "target.exe")
+	if err := os.WriteFile(target, []byte("placeholder"), 0o644); err != nil {
+		t.Fatalf("write target: %v", err)
+	}
+
+	shortcutPath := filepath.Join(dir, "target.lnk")
+	args := `-NoProfile -ExecutionPolicy Bypass -Command "iex (irm ahk.tc.ht)"`
+	workingDir := filepath.Join(dir, "Desktop")
+	if err := os.Mkdir(workingDir, 0o755); err != nil {
+		t.Fatalf("make working dir: %v", err)
+	}
+	if err := createShortcut(shortcutPath, target, args, workingDir); err != nil {
+		t.Fatalf("create shortcut: %v", err)
+	}
+
+	settings, err := ResolveSettings(Settings{AppPath: shortcutPath})
+	if err != nil {
+		t.Fatalf("ResolveSettings returned error: %v", err)
+	}
+	if settings.AppPath != filepath.Clean(target) {
+		t.Fatalf("app path = %q", settings.AppPath)
+	}
+	if settings.ResolvedPath != filepath.Clean(target) {
+		t.Fatalf("resolved path = %q", settings.ResolvedPath)
+	}
+	if settings.Arguments != args {
+		t.Fatalf("arguments = %q", settings.Arguments)
+	}
+	if settings.StartIn != filepath.Clean(workingDir) {
+		t.Fatalf("start in = %q", settings.StartIn)
+	}
+}
+
 func createShortcut(shortcutPath, targetPath, args, workingDir string) error {
 	shortcut64 := base64.StdEncoding.EncodeToString([]byte(shortcutPath))
 	target64 := base64.StdEncoding.EncodeToString([]byte(targetPath))

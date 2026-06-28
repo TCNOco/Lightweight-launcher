@@ -37,6 +37,7 @@ func ResolveSettings(settings Settings) (Settings, error) {
 			return settings, errors.New("shortcut does not contain a target path")
 		}
 		settings.ResolvedPath = normalizePath(shortcut.TargetPath)
+		settings.AppPath = settings.ResolvedPath
 		if !settings.StartInEdited {
 			settings.StartIn = firstNonEmpty(shortcut.WorkingDirectory, filepath.Dir(settings.ResolvedPath))
 		}

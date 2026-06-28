@@ -1,35 +1,142 @@
 # Lightweight Launcher
 
-A small Windows-only Elgato Stream Deck plugin for launching apps, shortcuts, PowerShell scripts, and batch files from a key.
+<p align="center">
+  <img src="co.tcno.streamdeck.lightweightlauncher.sdPlugin/imgs/actionDefault@2x.png" alt="Lightweight Launcher icon" width="120" height="120">
+</p>
 
-## Features
+<p align="center">
+  <strong>A small Windows Stream Deck plugin for launching apps, shortcuts, and scripts.</strong>
+</p>
 
-- Launch `.exe`, `.lnk`, `.ps1`, `.bat`, and `.cmd` targets.
-- Resolve Windows shortcuts into target path, arguments, and working directory.
-- Optional run as admin, kill existing instances, and no-activate launch hint.
-- Optional long press to exit after 500 ms.
-- Native Go executable, no Node runtime.
+<p align="center">
+  <img alt="Stream Deck SDK" src="https://img.shields.io/badge/Stream%20Deck%20SDK-2-1f6feb">
+  <img alt="Windows 10+" src="https://img.shields.io/badge/Windows-10%2B-0078d4">
+  <img alt="Go 1.26" src="https://img.shields.io/badge/Go-1.26-00add8">
+  <img alt="License GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-2f855a">
+</p>
 
-## Build
+Lightweight Launcher adds a **Process Launcher** action to the Elgato Stream Deck app. Drop it on a key, choose a target, and the plugin starts it from a native Go executable instead of a Node runtime.
+
+The property inspector accepts normal Windows paths. If you choose a shortcut or script, the plugin resolves the launcher details before saving the settings.
+
+## What It Launches
+
+| Target | What happens |
+| --- | --- |
+| `.exe` | Launches the executable with the configured arguments and working directory. |
+| `.lnk` | Reads the shortcut target, arguments, and working directory, then stores the resolved launch settings. |
+| `.ps1` | Uses Windows PowerShell with `-NoProfile -ExecutionPolicy Bypass -File`. |
+| `.bat` / `.cmd` | Uses `cmd.exe /D /C call`. |
+| `.ahk` | Finds AutoHotkey v1 or v2, using `#Requires` when the script declares a version. |
+
+## Key Behavior
+
+- Short press launches the configured target.
+- Long press can exit the target after 500 ms.
+- `Run as admin` uses the Windows `runas` shell verb.
+- `Kill existing instances` stops matching processes before launch.
+- Script killing matches the script path in the command line, so it does not kill every `powershell.exe` or `cmd.exe`.
+- `Start without tabbing in` requests `SW_SHOWNOACTIVATE` through `ShellExecuteW`.
+- The file and folder buttons open native Windows pickers from the plugin process.
+
+## Install
+
+Build the plugin package:
 
 ```powershell
 .\scripts\build-plugin.ps1
 ```
 
-The script runs tests, builds `co.tcno.streamdeck.lightweightlauncher.sdPlugin\bin\lightweight-launcher.exe`, and writes `dist\LightweightLauncher.streamDeckPlugin`.
+Then install:
 
-Use `-SkipTests` to package without running tests, or `-Arch arm64` for Windows ARM64.
+```powershell
+Start-Process .\dist\LightweightLauncher.streamDeckPlugin
+```
 
-## Install
+During development, you can also copy the plugin folder into the Stream Deck plugin directory:
 
-Double-click `dist\LightweightLauncher.streamDeckPlugin`, or copy `co.tcno.streamdeck.lightweightlauncher.sdPlugin` into the Stream Deck plugins folder during development.
+```powershell
+Copy-Item `
+  -Recurse `
+  -Force `
+  .\co.tcno.streamdeck.lightweightlauncher.sdPlugin `
+  "$env:APPDATA\Elgato\StreamDeck\Plugins\co.tcno.streamdeck.lightweightlauncher.sdPlugin"
+```
 
-## Development
+Restart the Stream Deck app after replacing a development copy.
+
+## Use
+
+1. Open the Stream Deck app.
+2. Find **Lightweight Launcher** in the action list.
+3. Drag **Process Launcher** onto a key.
+4. Pick an app, shortcut, or script in **App path**.
+5. Adjust **Start in**, **Arguments**, and the launch options.
+
+The Stream Deck app still controls the key title. The plugin supplies the default key image and the launch behavior.
+
+## Build Options
+
+```powershell
+# Build amd64, run Go tests, run the property inspector test when Node is available
+.\scripts\build-plugin.ps1
+
+# Package without tests
+.\scripts\build-plugin.ps1 -SkipTests
+
+# Build for Windows on ARM64
+.\scripts\build-plugin.ps1 -Arch arm64
+```
+
+The build script:
+
+- regenerates Stream Deck and executable icon assets;
+- runs `go test ./...`;
+- runs `tests\propertyinspector-context.test.js` when `node` is available;
+- builds `co.tcno.streamdeck.lightweightlauncher.sdPlugin\bin\lightweight-launcher.exe`;
+- writes `dist\LightweightLauncher.streamDeckPlugin`.
+
+## Test
+
+Use a workspace-local Go cache to avoid machine-wide cache changes:
 
 ```powershell
 $env:GOCACHE = Join-Path (Get-Location) ".gocache"
 $env:GOMODCACHE = Join-Path (Get-Location) ".gomodcache"
 go test ./...
+node .\tests\propertyinspector-context.test.js
 ```
 
-The plugin manifest UUID is `co.tcno.streamdeck.lightweightlauncher`, and the action UUID is `co.tcno.streamdeck.lightweightlauncher.process`.
+## Project Layout
+
+| Path | Purpose |
+| --- | --- |
+| `cmd/lightweight-launcher` | Stream Deck plugin executable entry point and Windows icon resource. |
+| `internal/plugin` | Stream Deck websocket events, key press timing, launch, kill, and property inspector messages. |
+| `internal/launcher` | Windows launch, shortcut, script, picker, AutoHotkey, and process-kill logic. |
+| `internal/sdws` | Minimal Stream Deck websocket client. |
+| `co.tcno.streamdeck.lightweightlauncher.sdPlugin` | Plugin manifest, property inspector UI, icons, and packaged binary output. |
+| `scripts` | Asset generation and plugin packaging scripts. |
+| `tests` | Property inspector context regression test. |
+
+## Troubleshooting
+
+**Stream Deck says the plugin is not compatible with this operating system.**  
+Build on Windows, then install the generated `.streamDeckPlugin`. The manifest declares Windows 10 or newer, and the packaged executable is built for the selected Windows architecture.
+
+**The action appears in the wrong category.**  
+Check `Category` in `co.tcno.streamdeck.lightweightlauncher.sdPlugin\manifest.json`. The expected category is `Lightweight Launcher`.
+
+**The file picker never opens.**  
+Install the latest package, restart the Stream Deck app, and check the plugin logs under:
+
+```text
+%APPDATA%\Elgato\StreamDeck\Plugins\co.tcno.streamdeck.lightweightlauncher.sdPlugin
+```
+
+**An AutoHotkey script does not start.**  
+Install AutoHotkey v1 or v2. If both are installed, add a `#Requires AutoHotkey v1` or `#Requires AutoHotkey v2` line to the script so the plugin can choose the matching executable.
+
+## License
+
+GPL-3.0. See [LICENSE](LICENSE).

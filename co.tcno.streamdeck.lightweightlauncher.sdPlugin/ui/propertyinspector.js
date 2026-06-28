@@ -12,7 +12,7 @@ const DEFAULT_SETTINGS = {
   argumentsEdited: false,
 };
 
-const DEFAULT_LABEL = "Waiting for Stream Deck...";
+const DEFAULT_LABEL = "";
 
 let websocket = null;
 let action = null;
@@ -68,10 +68,12 @@ function renderStatus(message, state = "") {
   if (!node) {
     return;
   }
-  node.textContent = message || "";
+  const isProblem = state === "error";
+  node.textContent = isProblem ? message || "" : "";
+  node.hidden = !isProblem;
   node.classList.remove("ok", "error");
-  if (state) {
-    node.classList.add(state);
+  if (isProblem) {
+    node.classList.add("error");
   }
 }
 
@@ -112,7 +114,7 @@ function setSettings(settingsPayload) {
 function sendResolvedPathRequest() {
   const appPath = elements.appPath().value.trim();
   if (!appPath) {
-    renderStatus("Enter an app path.");
+    renderStatus("Enter an app path.", "error");
     return;
   }
 

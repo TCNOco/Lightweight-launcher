@@ -21,11 +21,23 @@ for (const id of [
   "longPressToExit",
   "status",
 ]) {
+  const classes = new Set();
   elements.set(id, {
     value: "",
     checked: false,
+    hidden: false,
     textContent: "",
-    classList: { remove() {}, add() {} },
+    classList: {
+      remove(...names) {
+        names.forEach((name) => classes.delete(name));
+      },
+      add(name) {
+        classes.add(name);
+      },
+      contains(name) {
+        return classes.has(name);
+      },
+    },
     addEventListener() {},
   });
 }
@@ -66,6 +78,9 @@ sandbox.connectElgatoStreamDeckSocket(
   }
 );
 sandbox.socket.onopen();
+const status = elements.get("status");
+assert.strictEqual(status.hidden, true);
+assert.strictEqual(status.textContent, "");
 sandbox.sendToPlugin({ event: "pickAppPath", settings: {} });
 sandbox.setSettings({ appPath: "C:\\Windows\\System32\\notepad.exe" });
 
@@ -76,3 +91,7 @@ assert.strictEqual(messages[1].context, "propertyInspectorUUID");
 assert.strictEqual(messages[1].action, "co.tcno.streamdeck.lightweightlauncher.process");
 assert.strictEqual(messages[2].event, "setSettings");
 assert.strictEqual(messages[2].context, "propertyInspectorUUID");
+sandbox.renderStatus("Something failed.", "error");
+assert.strictEqual(status.hidden, false);
+assert.strictEqual(status.textContent, "Something failed.");
+assert.strictEqual(status.classList.contains("error"), true);

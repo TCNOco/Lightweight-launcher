@@ -138,6 +138,10 @@ body {
   overflow-wrap: anywhere;
 }
 
+.status[hidden] {
+  display: none;
+}
+
 .status.ok {
   border-color: #2f9e44;
   color: #8de0a9;

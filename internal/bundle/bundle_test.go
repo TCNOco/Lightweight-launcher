@@ -1,6 +1,7 @@
 package bundle
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"image"
 	_ "image/png"
@@ -95,6 +96,44 @@ func TestWindowsExecutableResourceScriptIncludesMetadata(t *testing.T) {
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("%s missing %q", rcPath, want)
+		}
+	}
+}
+
+func TestLauncherIcoUsesDIBBackedEntries(t *testing.T) {
+	root := repoRoot(t)
+	icoPath := filepath.Join(root, "cmd", "lightweight-launcher", "lightweight-launcher.ico")
+	data, err := os.ReadFile(icoPath)
+	if err != nil {
+		t.Fatalf("read executable icon: %v", err)
+	}
+	if len(data) < 6 {
+		t.Fatalf("%s is too small to be an ico file", icoPath)
+	}
+	if binary.LittleEndian.Uint16(data[0:2]) != 0 || binary.LittleEndian.Uint16(data[2:4]) != 1 {
+		t.Fatalf("%s has an invalid ico header", icoPath)
+	}
+	count := int(binary.LittleEndian.Uint16(data[4:6]))
+	if count == 0 {
+		t.Fatalf("%s has no icon entries", icoPath)
+	}
+
+	for i := 0; i < count; i++ {
+		entryOffset := 6 + (i * 16)
+		if entryOffset+16 > len(data) {
+			t.Fatalf("%s icon entry %d is truncated", icoPath, i)
+		}
+		size := int(binary.LittleEndian.Uint32(data[entryOffset+8 : entryOffset+12]))
+		imageOffset := int(binary.LittleEndian.Uint32(data[entryOffset+12 : entryOffset+16]))
+		if imageOffset+size > len(data) {
+			t.Fatalf("%s icon entry %d points outside the file", icoPath, i)
+		}
+		entry := data[imageOffset : imageOffset+size]
+		if len(entry) >= 8 && string(entry[:8]) == "\x89PNG\r\n\x1a\n" {
+			t.Fatalf("%s icon entry %d is PNG-backed; use DIB for Windows process icon compatibility", icoPath, i)
+		}
+		if len(entry) < 4 || binary.LittleEndian.Uint32(entry[:4]) != 40 {
+			t.Fatalf("%s icon entry %d does not start with a BITMAPINFOHEADER", icoPath, i)
 		}
 	}
 }

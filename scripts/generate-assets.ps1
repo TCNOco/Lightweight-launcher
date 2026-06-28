@@ -16,9 +16,8 @@ $sysoPath = Join-Path $cmdDir "rsrc_windows_amd64.syso"
 New-Item -ItemType Directory -Force -Path $imgs, $cmdDir | Out-Null
 Add-Type -AssemblyName System.Drawing
 
-function New-LauncherPng {
+function New-LauncherBitmap {
     param(
-        [string]$Path,
         [int]$Size,
         [int]$FontPercent = 34
     )
@@ -48,15 +47,76 @@ function New-LauncherPng {
     $textBrush = New-Object Drawing.SolidBrush $foreground
     $graphics.DrawString("LL", $font, $textBrush, (New-Object Drawing.RectangleF 0, 0, $Size, $Size), $format)
 
-    $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
-
     $textBrush.Dispose()
     $format.Dispose()
     $font.Dispose()
     $pen.Dispose()
     $brush.Dispose()
     $graphics.Dispose()
-    $bitmap.Dispose()
+
+    return $bitmap
+}
+
+function New-LauncherPng {
+    param(
+        [string]$Path,
+        [int]$Size,
+        [int]$FontPercent = 34
+    )
+
+    $bitmap = New-LauncherBitmap -Size $Size -FontPercent $FontPercent
+    try {
+        $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
+    } finally {
+        $bitmap.Dispose()
+    }
+}
+
+function New-IconDibBytes {
+    param(
+        [Drawing.Bitmap]$Bitmap
+    )
+
+    $width = $Bitmap.Width
+    $height = $Bitmap.Height
+    $pixelBytes = $width * $height * 4
+    $maskStride = [int]([Math]::Floor(($width + 31) / 32)) * 4
+    $maskBytes = $maskStride * $height
+    $stream = New-Object IO.MemoryStream
+    $writer = New-Object IO.BinaryWriter $stream
+
+    try {
+        $writer.Write([uint32]40)
+        $writer.Write([int32]$width)
+        $writer.Write([int32]($height * 2))
+        $writer.Write([uint16]1)
+        $writer.Write([uint16]32)
+        $writer.Write([uint32]0)
+        $writer.Write([uint32]$pixelBytes)
+        $writer.Write([int32]0)
+        $writer.Write([int32]0)
+        $writer.Write([uint32]0)
+        $writer.Write([uint32]0)
+
+        for ($y = $height - 1; $y -ge 0; $y--) {
+            for ($x = 0; $x -lt $width; $x++) {
+                $color = $Bitmap.GetPixel($x, $y)
+                $writer.Write([byte]$color.B)
+                $writer.Write([byte]$color.G)
+                $writer.Write([byte]$color.R)
+                $writer.Write([byte]$color.A)
+            }
+        }
+
+        if ($maskBytes -gt 0) {
+            $writer.Write([byte[]]::new($maskBytes))
+        }
+
+        return $stream.ToArray()
+    } finally {
+        $writer.Dispose()
+        $stream.Dispose()
+    }
 }
 
 function New-MonochromeSvg {
@@ -91,49 +151,46 @@ function New-LauncherIco {
 
     $sizes = @(16, 24, 32, 48, 64, 128, 256)
     $entries = @()
-    $tempDir = Join-Path ([IO.Path]::GetTempPath()) ("ll-icon-" + [guid]::NewGuid())
-    New-Item -ItemType Directory -Path $tempDir | Out-Null
 
-    try {
-        foreach ($size in $sizes) {
-            $pngPath = Join-Path $tempDir "$size.png"
-            New-LauncherPng -Path $pngPath -Size $size -FontPercent 36
+    foreach ($size in $sizes) {
+        $bitmap = New-LauncherBitmap -Size $size -FontPercent 36
+        try {
             $entries += [pscustomobject]@{
                 Size = $size
-                Bytes = [IO.File]::ReadAllBytes($pngPath)
-            }
-        }
-
-        $stream = New-Object IO.FileStream $Path, ([IO.FileMode]::Create), ([IO.FileAccess]::Write)
-        $writer = New-Object IO.BinaryWriter $stream
-        try {
-            Write-UInt16LE $writer 0
-            Write-UInt16LE $writer 1
-            Write-UInt16LE $writer $entries.Count
-
-            $offset = 6 + ($entries.Count * 16)
-            foreach ($entry in $entries) {
-                $dim = if ($entry.Size -eq 256) { 0 } else { $entry.Size }
-                $writer.Write([byte]$dim)
-                $writer.Write([byte]$dim)
-                $writer.Write([byte]0)
-                $writer.Write([byte]0)
-                Write-UInt16LE $writer 1
-                Write-UInt16LE $writer 32
-                Write-UInt32LE $writer $entry.Bytes.Length
-                Write-UInt32LE $writer $offset
-                $offset += $entry.Bytes.Length
-            }
-
-            foreach ($entry in $entries) {
-                $writer.Write([byte[]]$entry.Bytes)
+                Bytes = New-IconDibBytes -Bitmap $bitmap
             }
         } finally {
-            $writer.Dispose()
-            $stream.Dispose()
+            $bitmap.Dispose()
+        }
+    }
+
+    $stream = New-Object IO.FileStream $Path, ([IO.FileMode]::Create), ([IO.FileAccess]::Write)
+    $writer = New-Object IO.BinaryWriter $stream
+    try {
+        Write-UInt16LE $writer 0
+        Write-UInt16LE $writer 1
+        Write-UInt16LE $writer $entries.Count
+
+        $offset = 6 + ($entries.Count * 16)
+        foreach ($entry in $entries) {
+            $dim = if ($entry.Size -eq 256) { 0 } else { $entry.Size }
+            $writer.Write([byte]$dim)
+            $writer.Write([byte]$dim)
+            $writer.Write([byte]0)
+            $writer.Write([byte]0)
+            Write-UInt16LE $writer 1
+            Write-UInt16LE $writer 32
+            Write-UInt32LE $writer $entry.Bytes.Length
+            Write-UInt32LE $writer $offset
+            $offset += $entry.Bytes.Length
+        }
+
+        foreach ($entry in $entries) {
+            $writer.Write([byte[]]$entry.Bytes)
         }
     } finally {
-        Remove-Item -LiteralPath $tempDir -Recurse -Force
+        $writer.Dispose()
+        $stream.Dispose()
     }
 }
 

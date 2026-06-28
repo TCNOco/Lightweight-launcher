@@ -1,11 +1,14 @@
 package plugin
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -14,6 +17,13 @@ import (
 )
 
 const longPressDuration = 500 * time.Millisecond
+const setImageTargetHardwareAndSoftware = 0
+
+var (
+	defaultImageOnce sync.Once
+	defaultImageData string
+	defaultImageErr  error
+)
 
 type runtime struct {
 	client *sdws.Client
@@ -41,8 +51,9 @@ type commonPayload struct {
 }
 
 type sendToPluginPayload struct {
-	Event    string            `json:"event"`
-	Settings launcher.Settings `json:"settings"`
+	Event         string            `json:"event"`
+	ActionContext string            `json:"actionContext,omitempty"`
+	Settings      launcher.Settings `json:"settings"`
 }
 
 type propertyInspectorResponse struct {
@@ -91,6 +102,8 @@ func Run(args Args) error {
 
 func (rt *runtime) handleEvent(event streamDeckEvent) {
 	switch event.Event {
+	case "willAppear":
+		rt.handleWillAppear(event)
 	case "keyDown":
 		rt.handleKeyDown(event)
 	case "keyUp":
@@ -98,6 +111,16 @@ func (rt *runtime) handleEvent(event streamDeckEvent) {
 	case "sendToPlugin":
 		rt.handleSendToPlugin(event)
 	}
+}
+
+func (rt *runtime) handleWillAppear(event streamDeckEvent) {
+	settings := settingsFromPayload(event.Payload)
+	resolved, err := launcher.ResolveSettings(settings)
+	if err != nil {
+		rt.applyActionImage(event.Context, settings)
+		return
+	}
+	rt.applyActionImage(event.Context, resolved)
 }
 
 func (rt *runtime) handleKeyDown(event streamDeckEvent) {
@@ -167,16 +190,17 @@ func (rt *runtime) handleSendToPlugin(event streamDeckEvent) {
 			response.Error = err.Error()
 		} else {
 			response.Settings = &resolved
+			rt.applyActionImage(payload.ActionContext, resolved)
 		}
 		rt.sendToPropertyInspector(event, response)
 	case "pickAppPath":
-		go rt.pickAppPath(event, payload.Settings)
+		go rt.pickAppPath(event, payload.Settings, payload.ActionContext)
 	case "pickStartIn":
 		go rt.pickStartIn(event, payload.Settings)
 	}
 }
 
-func (rt *runtime) pickAppPath(event streamDeckEvent, settings launcher.Settings) {
+func (rt *runtime) pickAppPath(event streamDeckEvent, settings launcher.Settings, actionContext string) {
 	path, err := launcher.PickAppPath(settings.AppPath)
 	response := propertyInspectorResponse{Event: "pathPicked", Target: "appPath"}
 	if err != nil {
@@ -196,6 +220,7 @@ func (rt *runtime) pickAppPath(event streamDeckEvent, settings launcher.Settings
 		response.Error = err.Error()
 	} else {
 		response.Settings = &resolved
+		rt.applyActionImage(actionContext, resolved)
 	}
 	rt.sendToPropertyInspector(event, response)
 }
@@ -266,6 +291,58 @@ func (rt *runtime) sendToPropertyInspector(event streamDeckEvent, payload proper
 	}); err != nil {
 		log.Printf("sendToPropertyInspector failed: %v", err)
 	}
+}
+
+func (rt *runtime) applyActionImage(context string, settings launcher.Settings) {
+	if context == "" {
+		return
+	}
+
+	image := settings.IconImage
+	if image == "" {
+		var err error
+		image, err = defaultActionImage()
+		if err != nil {
+			log.Printf("load default action image failed: %v", err)
+			return
+		}
+	}
+
+	if err := rt.client.WriteJSON(setImageMessage(context, image)); err != nil {
+		log.Printf("set image failed: %v", err)
+	}
+}
+
+func setImageMessage(context string, image string) map[string]any {
+	return map[string]any{
+		"event":   "setImage",
+		"context": context,
+		"payload": map[string]any{
+			"image":  image,
+			"target": setImageTargetHardwareAndSoftware,
+			"state":  0,
+		},
+	}
+}
+
+func defaultActionImage() (string, error) {
+	defaultImageOnce.Do(func() {
+		defaultImageData, defaultImageErr = loadDefaultActionImage()
+	})
+	return defaultImageData, defaultImageErr
+}
+
+func loadDefaultActionImage() (string, error) {
+	exePath, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(filepath.Dir(filepath.Dir(exePath)), "imgs", "actionDefault@2x.png")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(data), nil
 }
 
 func (rt *runtime) showAlert(context string) {

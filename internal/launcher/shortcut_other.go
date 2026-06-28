@@ -8,6 +8,7 @@ type Shortcut struct {
 	TargetPath       string
 	Arguments        string
 	WorkingDirectory string
+	IconLocation     string
 }
 
 func ResolveShortcut(path string) (Shortcut, error) {

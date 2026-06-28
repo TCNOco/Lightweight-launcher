@@ -10,7 +10,20 @@ type Settings struct {
 	KillExisting    bool   `json:"killExisting,omitempty"`
 	StartNoActivate bool   `json:"startNoActivate,omitempty"`
 	StartHidden     bool   `json:"startHidden,omitempty"`
+	UseAppIcon      *bool  `json:"useAppIcon,omitempty"`
+	IconImage       string `json:"iconImage,omitempty"`
+	IconSource      string `json:"iconSource,omitempty"`
+	IconIndex       int    `json:"iconIndex,omitempty"`
 	LongPressToExit bool   `json:"longPressToExit,omitempty"`
 	StartInEdited   bool   `json:"startInEdited,omitempty"`
 	ArgumentsEdited bool   `json:"argumentsEdited,omitempty"`
+}
+
+func (settings Settings) AppIconEnabled() bool {
+	return settings.UseAppIcon == nil || *settings.UseAppIcon
+}
+
+func defaultEnabledAppIcon() *bool {
+	value := true
+	return &value
 }

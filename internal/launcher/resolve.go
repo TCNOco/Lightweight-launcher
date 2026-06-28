@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -18,6 +19,10 @@ var supportedExtensions = map[string]bool{
 }
 
 func ResolveSettings(settings Settings) (Settings, error) {
+	if settings.UseAppIcon == nil {
+		settings.UseAppIcon = defaultEnabledAppIcon()
+	}
+
 	previousScriptPath := settings.ScriptPath
 	appPath := normalizePath(settings.AppPath)
 	if appPath == "" {
@@ -41,6 +46,7 @@ func ResolveSettings(settings Settings) (Settings, error) {
 		}
 		settings.ResolvedPath = normalizePath(shortcut.TargetPath)
 		settings.AppPath = settings.ResolvedPath
+		iconSource, iconIndex := shortcutIconSource(shortcut, settings.ResolvedPath)
 		if !settings.StartInEdited {
 			settings.StartIn = firstNonEmpty(shortcut.WorkingDirectory, filepath.Dir(settings.ResolvedPath))
 		}
@@ -54,7 +60,7 @@ func ResolveSettings(settings Settings) (Settings, error) {
 				return settings, err
 			}
 		}
-		return settings, nil
+		return resolveIconSettings(settings, iconSource, iconIndex), nil
 	}
 
 	if isScriptExtension(ext) {
@@ -62,7 +68,11 @@ func ResolveSettings(settings Settings) (Settings, error) {
 		if previousScriptPath != "" && !settings.ArgumentsEdited {
 			scriptArgs = ""
 		}
-		return resolveScriptSettings(settings, ext, appPath, scriptArgs)
+		settings, err := resolveScriptSettings(settings, ext, appPath, scriptArgs)
+		if err != nil {
+			return settings, err
+		}
+		return resolveIconSettings(settings, "", 0), nil
 	}
 
 	settings.ResolvedPath = appPath
@@ -74,6 +84,10 @@ func ResolveSettings(settings Settings) (Settings, error) {
 			settings.Arguments = ""
 		}
 	}
+	iconSource := ""
+	if strings.EqualFold(ext, ".exe") && settings.ScriptPath == "" {
+		iconSource = appPath
+	}
 	if !settings.StartInEdited {
 		if settings.ScriptPath != "" {
 			settings.StartIn = firstNonEmpty(settings.StartIn, filepath.Dir(settings.ScriptPath))
@@ -81,7 +95,7 @@ func ResolveSettings(settings Settings) (Settings, error) {
 			settings.StartIn = filepath.Dir(appPath)
 		}
 	}
-	return settings, nil
+	return resolveIconSettings(settings, iconSource, 0), nil
 }
 
 func resolveScriptSettings(settings Settings, ext, scriptPath, scriptArgs string) (Settings, error) {
@@ -305,6 +319,92 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func resolveIconSettings(settings Settings, iconSource string, iconIndex int) Settings {
+	if !settings.AppIconEnabled() {
+		settings.IconImage = ""
+		settings.IconSource = ""
+		settings.IconIndex = 0
+		return settings
+	}
+
+	settings.UseAppIcon = defaultEnabledAppIcon()
+	iconSource = normalizePath(iconSource)
+	if iconSource == "" {
+		settings.IconImage = ""
+		settings.IconSource = ""
+		settings.IconIndex = 0
+		return settings
+	}
+
+	if settings.IconImage != "" && samePath(settings.IconSource, iconSource) && settings.IconIndex == iconIndex {
+		settings.IconSource = iconSource
+		return settings
+	}
+
+	image, err := ExtractIconImage(iconSource, iconIndex)
+	if err != nil {
+		settings.IconImage = ""
+		settings.IconSource = ""
+		settings.IconIndex = 0
+		return settings
+	}
+
+	settings.IconImage = image
+	settings.IconSource = iconSource
+	settings.IconIndex = iconIndex
+	return settings
+}
+
+func shortcutIconSource(shortcut Shortcut, fallbackTarget string) (string, int) {
+	if path, index, ok := parseIconLocation(shortcut.IconLocation); ok {
+		return path, index
+	}
+	if strings.EqualFold(filepath.Ext(fallbackTarget), ".exe") {
+		return fallbackTarget, 0
+	}
+	return "", 0
+}
+
+func parseIconLocation(value string) (string, int, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", 0, false
+	}
+
+	path := value
+	indexText := ""
+	if strings.HasPrefix(path, `"`) {
+		if end := strings.Index(path[1:], `"`); end >= 0 {
+			end++
+			indexText = strings.TrimSpace(strings.TrimPrefix(path[end+1:], ","))
+			path = path[1:end]
+		}
+	} else if comma := strings.LastIndex(path, ","); comma >= 0 {
+		suffix := strings.TrimSpace(path[comma+1:])
+		if _, err := strconv.Atoi(suffix); err == nil {
+			indexText = suffix
+			path = path[:comma]
+		}
+	}
+
+	path = normalizePath(path)
+	if path == "" {
+		return "", 0, false
+	}
+	index := 0
+	if indexText != "" {
+		parsed, err := strconv.Atoi(indexText)
+		if err == nil {
+			index = parsed
+		}
+	}
+	return path, index, true
+}
+
+func samePath(left, right string) bool {
+	return strings.EqualFold(filepath.Clean(left), filepath.Clean(right))
 }
 
 func appendArgs(args string) string {

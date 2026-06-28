@@ -19,6 +19,9 @@ func TestResolveSettingsDefaultsStartIn(t *testing.T) {
 	if settings.StartIn != filepath.Dir(path) {
 		t.Fatalf("start in = %q", settings.StartIn)
 	}
+	if settings.UseAppIcon == nil || !*settings.UseAppIcon {
+		t.Fatal("use app icon should default to true")
+	}
 }
 
 func TestResolveSettingsPreservesEditedStartIn(t *testing.T) {
@@ -196,6 +199,50 @@ func TestResolveSettingsClearsGeneratedScriptArgumentsWhenSwitchingToExecutable(
 	}
 	if settings.Arguments != "" {
 		t.Fatalf("arguments = %q", settings.Arguments)
+	}
+}
+
+func TestResolveSettingsClearsIconWhenDisabled(t *testing.T) {
+	enabled := false
+	settings, err := ResolveSettings(Settings{
+		AppPath:    filepath.Join(t.TempDir(), "app.exe"),
+		UseAppIcon: &enabled,
+		IconImage:  "data:image/png;base64,old",
+		IconSource: `C:\Old\app.exe`,
+		IconIndex:  2,
+	})
+	if err != nil {
+		t.Fatalf("ResolveSettings returned error: %v", err)
+	}
+	if settings.IconImage != "" || settings.IconSource != "" || settings.IconIndex != 0 {
+		t.Fatalf("icon fields were not cleared: %#v", settings)
+	}
+	if settings.UseAppIcon == nil || *settings.UseAppIcon {
+		t.Fatal("disabled app icon setting was not preserved")
+	}
+}
+
+func TestParseIconLocation(t *testing.T) {
+	path, index, ok := parseIconLocation(`"%SystemRoot%\System32\shell32.dll",42`)
+	if !ok {
+		t.Fatal("quoted icon location was not parsed")
+	}
+	if !strings.HasSuffix(strings.ToLower(path), `\system32\shell32.dll`) {
+		t.Fatalf("path = %q", path)
+	}
+	if index != 42 {
+		t.Fatalf("index = %d", index)
+	}
+
+	path, index, ok = parseIconLocation(`C:\Tools\App, With Comma.exe`)
+	if !ok {
+		t.Fatal("plain icon location was not parsed")
+	}
+	if path != filepath.Clean(`C:\Tools\App, With Comma.exe`) {
+		t.Fatalf("path = %q", path)
+	}
+	if index != 0 {
+		t.Fatalf("index = %d", index)
 	}
 }
 

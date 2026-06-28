@@ -8,6 +8,10 @@ const DEFAULT_SETTINGS = {
   killExisting: false,
   startNoActivate: false,
   startHidden: false,
+  useAppIcon: true,
+  iconImage: "",
+  iconSource: "",
+  iconIndex: 0,
   longPressToExit: false,
   startInEdited: false,
   argumentsEdited: false,
@@ -17,6 +21,7 @@ const DEFAULT_LABEL = "";
 
 let websocket = null;
 let action = null;
+let actionContext = null;
 let propertyInspectorUUID = null;
 let registerEvent = null;
 
@@ -30,6 +35,7 @@ const elements = {
   killExisting: () => document.getElementById("killExisting"),
   startNoActivate: () => document.getElementById("startNoActivate"),
   startHidden: () => document.getElementById("startHidden"),
+  useAppIcon: () => document.getElementById("useAppIcon"),
   longPressToExit: () => document.getElementById("longPressToExit"),
   status: () => document.getElementById("status"),
 };
@@ -60,6 +66,10 @@ function currentActionSettings() {
     killExisting: elements.killExisting().checked,
     startNoActivate: elements.startNoActivate().checked,
     startHidden: elements.startHidden().checked,
+    useAppIcon: elements.useAppIcon().checked,
+    iconImage: settings.iconImage || "",
+    iconSource: settings.iconSource || "",
+    iconIndex: Number.isInteger(settings.iconIndex) ? settings.iconIndex : 0,
     longPressToExit: elements.longPressToExit().checked,
     startInEdited: !!settings.startInEdited,
     argumentsEdited: !!settings.argumentsEdited,
@@ -95,7 +105,10 @@ function sendToPlugin(payload) {
       event: "sendToPlugin",
       context: propertyInspectorUUID,
       action,
-      payload,
+      payload: {
+        actionContext,
+        ...payload,
+      },
     })
   );
 }
@@ -143,6 +156,7 @@ function applySettings(next) {
   elements.killExisting().checked = !!merged.killExisting;
   elements.startNoActivate().checked = !!merged.startNoActivate;
   elements.startHidden().checked = !!merged.startHidden;
+  elements.useAppIcon().checked = merged.useAppIcon !== false;
   elements.longPressToExit().checked = !!merged.longPressToExit;
 
   if (!settings.appPath) {
@@ -224,6 +238,9 @@ function debounceResolve(value) {
 function bindInputs() {
   elements.appPath().addEventListener("input", () => {
     settings.resolvedPath = "";
+    settings.iconImage = "";
+    settings.iconSource = "";
+    settings.iconIndex = 0;
     persistSettings();
     debounceResolve(elements.appPath().value.trim());
   });
@@ -258,9 +275,16 @@ function bindInputs() {
     elements.killExisting(),
     elements.startNoActivate(),
     elements.startHidden(),
+    elements.useAppIcon(),
     elements.longPressToExit(),
   ].forEach(
-    (el) => el.addEventListener("change", persistSettings)
+    (el) =>
+      el.addEventListener("change", () => {
+        persistSettings();
+        if (el === elements.useAppIcon() && elements.appPath().value.trim()) {
+          sendResolvedPathRequest();
+        }
+      })
   );
 }
 
@@ -284,6 +308,9 @@ function connectElgatoStreamDeckSocket(
   const actionInfo = safeJsonParse(inActionInfo) || safeJsonParse(safeQs("actionInfo")) || {};
   if (actionInfo?.action) {
     action = actionInfo.action;
+  }
+  if (actionInfo?.context) {
+    actionContext = actionInfo.context;
   }
 
   if (actionInfo?.payload?.settings) {

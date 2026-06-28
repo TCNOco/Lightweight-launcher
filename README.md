@@ -24,7 +24,7 @@ The property inspector accepts normal Windows paths. If you choose a shortcut or
 | Target | What happens |
 | --- | --- |
 | `.exe` | Launches the executable with the configured arguments and working directory. |
-| `.lnk` | Reads the shortcut target, arguments, and working directory, then stores the resolved launch settings. |
+| `.lnk` | Reads the shortcut target, arguments, working directory, and icon location, then stores the resolved launch settings. |
 | `.ps1` | Uses Windows PowerShell with `-NoProfile -ExecutionPolicy Bypass -File`. |
 | `.bat` / `.cmd` | Uses `cmd.exe /D /C call`. |
 | `.ahk` | Finds AutoHotkey v1 or v2, using `#Requires` when the script declares a version. |
@@ -38,6 +38,7 @@ The property inspector accepts normal Windows paths. If you choose a shortcut or
 - Script killing matches the script path in the command line, so it does not kill every `powershell.exe` or `cmd.exe`.
 - `Start without tabbing in` requests `SW_SHOWNOACTIVATE` through `ShellExecuteW`.
 - `Start hidden` launches normal apps minimized and starts script hosts with no console window.
+- `Use app icon` extracts the selected executable or shortcut icon and applies it to the key.
 - The file and folder buttons open native Windows pickers from the plugin process.
 
 ## Install

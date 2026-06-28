@@ -15,6 +15,7 @@ type Shortcut struct {
 	TargetPath       string
 	Arguments        string
 	WorkingDirectory string
+	IconLocation     string
 }
 
 func ResolveShortcut(path string) (Shortcut, error) {
@@ -31,6 +32,7 @@ $shortcut = $shell.CreateShortcut($path)
   TargetPath = $shortcut.TargetPath
   Arguments = $shortcut.Arguments
   WorkingDirectory = $shortcut.WorkingDirectory
+  IconLocation = $shortcut.IconLocation
 } | ConvertTo-Json -Compress
 `, encodedPath)
 

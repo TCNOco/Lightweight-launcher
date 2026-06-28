@@ -24,6 +24,11 @@ if (-not $SkipTests) {
     $env:GOCACHE = Join-Path $root ".gocache"
     $env:GOMODCACHE = Join-Path $root ".gomodcache"
     go test ./...
+    if (Get-Command node -ErrorAction SilentlyContinue) {
+        node (Join-Path $root "tests\propertyinspector-context.test.js")
+    } else {
+        Write-Warning "Node.js was not found; skipping property inspector context test."
+    }
 }
 
 $env:GOCACHE = Join-Path $root ".gocache"

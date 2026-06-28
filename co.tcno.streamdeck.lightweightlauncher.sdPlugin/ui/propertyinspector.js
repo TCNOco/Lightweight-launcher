@@ -14,9 +14,9 @@ const DEFAULT_SETTINGS = {
 const DEFAULT_LABEL = "Waiting for Stream Deck...";
 
 let websocket = null;
-let context = null;
+let actionContext = null;
 let action = null;
-let pluginUUID = null;
+let registrationUUID = null;
 let registerEvent = null;
 
 const elements = {
@@ -36,6 +36,10 @@ const settings = { ...DEFAULT_SETTINGS };
 let resolveTimer = null;
 
 function safeJsonParse(value) {
+  if (value && typeof value === "object") {
+    return value;
+  }
+
   try {
     return value ? JSON.parse(value) : null;
   } catch {
@@ -75,14 +79,15 @@ function sendToPlugin(payload) {
     return;
   }
 
-  if (!context || !action) {
+  if (!actionContext || !action) {
+    renderStatus("Action context is not ready.", "error");
     return;
   }
 
   websocket.send(
     JSON.stringify({
       event: "sendToPlugin",
-      context,
+      context: actionContext,
       action,
       payload,
     })
@@ -90,14 +95,14 @@ function sendToPlugin(payload) {
 }
 
 function setSettings(settingsPayload) {
-  if (!websocket || websocket.readyState !== WebSocket.OPEN || !context) {
+  if (!websocket || websocket.readyState !== WebSocket.OPEN || !actionContext) {
     return;
   }
 
   websocket.send(
     JSON.stringify({
       event: "setSettings",
-      context,
+      context: actionContext,
       payload: settingsPayload,
     })
   );
@@ -259,14 +264,13 @@ function connectElgatoStreamDeckSocket(
     return;
   }
 
-  pluginUUID = inPluginUUID || safeQs("pluginUUID");
+  registrationUUID = inPluginUUID || safeQs("pluginUUID");
   registerEvent = inRegisterEvent || safeQs("registerEvent");
-  context = safeQs("context");
   action = safeQs("action") || "co.tcno.streamdeck.lightweightlauncher.process";
 
   const actionInfo = safeJsonParse(inActionInfo) || safeJsonParse(safeQs("actionInfo")) || {};
   if (actionInfo?.context) {
-    context = actionInfo.context;
+    actionContext = actionInfo.context;
   }
 
   if (actionInfo?.action) {
@@ -288,7 +292,7 @@ function connectElgatoStreamDeckSocket(
     websocket.send(
       JSON.stringify({
         event: registerEvent || "registerPropertyInspector",
-        uuid: pluginUUID,
+        uuid: registrationUUID,
       })
     );
   };
@@ -310,10 +314,6 @@ document.addEventListener("DOMContentLoaded", () => {
   const inRegisterEvent = params.get("registerEvent");
   const inActionInfo = params.get("actionInfo");
   const inInfo = params.get("info");
-  const inContext = params.get("context");
-  if (inContext) {
-    context = inContext;
-  }
   if (params.get("action")) {
     action = params.get("action");
   }

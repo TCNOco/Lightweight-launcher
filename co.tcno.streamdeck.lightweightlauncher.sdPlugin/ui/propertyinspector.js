@@ -1,0 +1,289 @@
+const DEFAULT_SETTINGS = {
+  appPath: "",
+  resolvedPath: "",
+  startIn: "",
+  arguments: "",
+  runAsAdmin: false,
+  killExisting: false,
+  startNoActivate: false,
+  longPressToExit: false,
+  startInEdited: false,
+  argumentsEdited: false,
+};
+
+const DEFAULT_LABEL = "Waiting for Stream Deck...";
+
+let websocket = null;
+let context = null;
+let action = null;
+let pluginUUID = null;
+let registerEvent = null;
+
+const elements = {
+  appPath: () => document.getElementById("appPath"),
+  startIn: () => document.getElementById("startIn"),
+  args: () => document.getElementById("arguments"),
+  runAsAdmin: () => document.getElementById("runAsAdmin"),
+  killExisting: () => document.getElementById("killExisting"),
+  startNoActivate: () => document.getElementById("startNoActivate"),
+  longPressToExit: () => document.getElementById("longPressToExit"),
+  status: () => document.getElementById("status"),
+};
+
+const settings = { ...DEFAULT_SETTINGS };
+let resolveTimer = null;
+
+function safeJsonParse(value) {
+  try {
+    return value ? JSON.parse(value) : null;
+  } catch {
+    return null;
+  }
+}
+
+function currentActionSettings() {
+  return {
+    appPath: elements.appPath().value.trim(),
+    resolvedPath: settings.resolvedPath || "",
+    startIn: elements.startIn().value.trim(),
+    arguments: elements.args().value.trim(),
+    runAsAdmin: elements.runAsAdmin().checked,
+    killExisting: elements.killExisting().checked,
+    startNoActivate: elements.startNoActivate().checked,
+    longPressToExit: elements.longPressToExit().checked,
+    startInEdited: !!settings.startInEdited,
+    argumentsEdited: !!settings.argumentsEdited,
+  };
+}
+
+function renderStatus(message, state = "") {
+  const node = elements.status();
+  if (!node) {
+    return;
+  }
+  node.textContent = message || "";
+  node.classList.remove("ok", "error");
+  if (state) {
+    node.classList.add(state);
+  }
+}
+
+function sendToPlugin(payload) {
+  if (!websocket || websocket.readyState !== WebSocket.OPEN) {
+    return;
+  }
+
+  if (!context || !action) {
+    return;
+  }
+
+  websocket.send(
+    JSON.stringify({
+      event: "sendToPlugin",
+      context,
+      action,
+      payload,
+    })
+  );
+}
+
+function setSettings(settingsPayload) {
+  if (!websocket || websocket.readyState !== WebSocket.OPEN || !context) {
+    return;
+  }
+
+  websocket.send(
+    JSON.stringify({
+      event: "setSettings",
+      context,
+      payload: settingsPayload,
+    })
+  );
+}
+
+function sendResolvedPathRequest() {
+  const appPath = elements.appPath().value.trim();
+  if (!appPath) {
+    renderStatus("Enter an app path.");
+    return;
+  }
+
+  renderStatus("Resolving path...");
+  sendToPlugin({
+    event: "resolvePath",
+    settings: currentActionSettings(),
+  });
+}
+
+function applySettings(next) {
+  const merged = {
+    ...DEFAULT_SETTINGS,
+    ...next,
+  };
+
+  Object.assign(settings, merged);
+
+  elements.appPath().value = merged.appPath || "";
+  elements.startIn().value = merged.startIn || "";
+  elements.args().value = merged.arguments || "";
+  elements.runAsAdmin().checked = !!merged.runAsAdmin;
+  elements.killExisting().checked = !!merged.killExisting;
+  elements.startNoActivate().checked = !!merged.startNoActivate;
+  elements.longPressToExit().checked = !!merged.longPressToExit;
+
+  if (!settings.appPath) {
+    renderStatus(DEFAULT_LABEL);
+  }
+}
+
+function persistSettings() {
+  const next = currentActionSettings();
+  Object.assign(settings, next);
+  setSettings(next);
+}
+
+function handleMessage(event) {
+  const json = safeJsonParse(event.data);
+  if (!json || typeof json !== "object") {
+    return;
+  }
+
+  if (json.event === "didReceiveSettings") {
+    if (json.payload && json.payload.settings) {
+      applySettings(json.payload.settings);
+    }
+    return;
+  }
+
+  if (json.event !== "sendToPropertyInspector") {
+    return;
+  }
+
+  const payload = json.payload || {};
+  if (payload.settings) {
+    applySettings(payload.settings);
+  }
+
+  if (payload.event === "pathResolved" && payload.settings) {
+    renderStatus(`Resolved: ${payload.settings.resolvedPath || payload.settings.appPath || "path ok"}`, "ok");
+    return;
+  }
+
+  if (payload.event === "pathResolved" && payload.error) {
+    const message = payload.error || "Unable to resolve path.";
+    renderStatus(`Error: ${message}`, "error");
+    return;
+  }
+
+  if (payload.message) {
+    renderStatus(String(payload.message), payload.state || "");
+  }
+}
+
+function debounceResolve(value) {
+  clearTimeout(resolveTimer);
+  resolveTimer = window.setTimeout(() => {
+    if (value === elements.appPath().value.trim()) {
+      sendResolvedPathRequest();
+    }
+  }, 300);
+}
+
+function bindInputs() {
+  elements.appPath().addEventListener("input", () => {
+    settings.resolvedPath = "";
+    persistSettings();
+    debounceResolve(elements.appPath().value.trim());
+  });
+
+  elements.startIn().addEventListener("input", () => {
+    settings.startInEdited = true;
+    persistSettings();
+  });
+  elements.args().addEventListener("input", () => {
+    settings.argumentsEdited = true;
+    persistSettings();
+  });
+
+  [elements.runAsAdmin(), elements.killExisting(), elements.startNoActivate(), elements.longPressToExit()].forEach(
+    (el) => el.addEventListener("change", persistSettings)
+  );
+}
+
+function connectElgatoStreamDeckSocket(
+  inPort,
+  inPluginUUID,
+  inRegisterEvent,
+  inInfo,
+  inActionInfo
+) {
+  const port = Number.parseInt(inPort, 10);
+  if (!port) {
+    renderStatus("Invalid Stream Deck port.", "error");
+    return;
+  }
+
+  pluginUUID = inPluginUUID || safeQs("pluginUUID");
+  registerEvent = inRegisterEvent || safeQs("registerEvent");
+  context = safeQs("context");
+  action = safeQs("action") || "co.tcno.streamdeck.lightweightlauncher.process";
+
+  const actionInfo = safeJsonParse(inActionInfo) || safeJsonParse(safeQs("actionInfo")) || {};
+  if (actionInfo?.context) {
+    context = actionInfo.context;
+  }
+
+  if (actionInfo?.action) {
+    action = actionInfo.action;
+  }
+
+  if (actionInfo?.payload?.settings) {
+    applySettings(actionInfo.payload.settings);
+  }
+
+  const info = safeJsonParse(inInfo) || safeJsonParse(safeQs("info"));
+  if (info && !action && info?.action) {
+    action = info.action;
+  }
+
+  websocket = new WebSocket(`ws://127.0.0.1:${port}`);
+  websocket.onopen = () => {
+    renderStatus(DEFAULT_LABEL, "ok");
+    websocket.send(
+      JSON.stringify({
+        event: registerEvent || "registerPropertyInspector",
+        uuid: pluginUUID,
+      })
+    );
+  };
+  websocket.onmessage = handleMessage;
+}
+
+function safeQs(name) {
+  const params = new URLSearchParams(window.location.search);
+  return params.get(name);
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  bindInputs();
+  renderStatus(DEFAULT_LABEL);
+
+  const params = new URLSearchParams(window.location.search);
+  const port = params.get("port");
+  const inPluginUUID = params.get("pluginUUID");
+  const inRegisterEvent = params.get("registerEvent");
+  const inActionInfo = params.get("actionInfo");
+  const inInfo = params.get("info");
+  const inContext = params.get("context");
+  if (inContext) {
+    context = inContext;
+  }
+  if (params.get("action")) {
+    action = params.get("action");
+  }
+  if (inPluginUUID && inRegisterEvent && port) {
+    connectElgatoStreamDeckSocket(port, inPluginUUID, inRegisterEvent, inInfo, inActionInfo);
+  }
+});
+
+window.connectElgatoStreamDeckSocket = connectElgatoStreamDeckSocket;

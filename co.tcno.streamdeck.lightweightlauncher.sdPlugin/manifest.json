@@ -1,0 +1,31 @@
+{
+  "Author": "TCNOco",
+  "CodePathWin": "bin/lightweight-launcher.exe",
+  "Name": "Lightweight Launcher",
+  "Description": "Launch and control a Windows executable from Stream Deck.",
+  "Icon": "imgs/pluginIcon",
+  "URL": "https://tcno.co",
+  "Version": "1.0.0",
+  "SDKVersion": 2,
+  "Actions": [
+    {
+      "UUID": "co.tcno.streamdeck.lightweightlauncher.process",
+      "Name": "Launch Process",
+      "Icon": "imgs/actionIcon",
+      "Tooltip": "Launch the configured process",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": true,
+      "States": [
+        {
+          "Name": "Default",
+          "Image": "imgs/actionDefault",
+          "State": 0
+        }
+      ],
+      "PropertyInspectorPath": "ui/propertyinspector.html"
+    }
+  ]
+}

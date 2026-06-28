@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Lightweight Launcher Property Inspector</title>
+    <link rel="stylesheet" href="propertyinspector.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <label class="field">
+        <span>App path</span>
+        <input
+          id="appPath"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="C:\\Program Files\\..."
+        />
+      </label>
+      <label class="field">
+        <span>Start in</span>
+        <input
+          id="startIn"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="(optional) startup directory"
+        />
+      </label>
+      <label class="field">
+        <span>Arguments</span>
+        <input
+          id="arguments"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="--example --flag"
+        />
+      </label>
+
+      <label class="switch">
+        <input id="runAsAdmin" type="checkbox" />
+        <span>Run as admin</span>
+      </label>
+      <label class="switch">
+        <input id="killExisting" type="checkbox" />
+        <span>Kill existing instances</span>
+      </label>
+      <label class="switch">
+        <input id="startNoActivate" type="checkbox" />
+        <span>Start without tabbing in</span>
+      </label>
+      <label class="switch">
+        <input id="longPressToExit" type="checkbox" />
+        <span>Long press to exit app</span>
+      </label>
+
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </main>
+
+    <script src="propertyinspector.js"></script>
+  </body>
+</html>

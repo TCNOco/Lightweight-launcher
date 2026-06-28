@@ -7,6 +7,7 @@ $ErrorActionPreference = "Stop"
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 $imgs = Join-Path $root "co.tcno.streamdeck.lightweightlauncher.sdPlugin\imgs"
+$manifestPath = Join-Path $root "co.tcno.streamdeck.lightweightlauncher.sdPlugin\manifest.json"
 $cmdDir = Join-Path $root "cmd\lightweight-launcher"
 $icoPath = Join-Path $cmdDir "lightweight-launcher.ico"
 $rcPath = Join-Path $cmdDir "lightweight-launcher.rc"
@@ -136,16 +137,75 @@ function New-LauncherIco {
     }
 }
 
+function ConvertTo-ResourceVersion {
+    param([string]$Version)
+
+    $parts = @($Version -split "\." | ForEach-Object {
+        if ($_ -match "^\d+$") {
+            [int]$_
+        } else {
+            0
+        }
+    })
+    while ($parts.Count -lt 4) {
+        $parts += 0
+    }
+    return ($parts[0..3] -join ",")
+}
+
+function Escape-ResourceString {
+    param([string]$Value)
+
+    return $Value.Replace('\', '\\').Replace('"', '\"')
+}
+
 function New-WindowsResource {
     param(
         [string]$IconPath,
         [string]$RcPath,
         [string]$SysoPath,
-        [string]$Arch
+        [string]$Arch,
+        [string]$Version,
+        [string]$ProductName,
+        [string]$CompanyName
     )
 
     $iconName = Split-Path -Leaf $IconPath
-    $rc = "1 ICON `"$iconName`""
+    $fileVersion = ConvertTo-ResourceVersion $Version
+    $productName = Escape-ResourceString $ProductName
+    $companyName = Escape-ResourceString $CompanyName
+    $versionText = Escape-ResourceString $Version
+    $rc = @"
+1 ICON "$iconName"
+
+1 VERSIONINFO
+FILEVERSION $fileVersion
+PRODUCTVERSION $fileVersion
+FILEFLAGSMASK 0x3fL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "$companyName\0"
+            VALUE "FileDescription", "$productName\0"
+            VALUE "FileVersion", "$versionText\0"
+            VALUE "InternalName", "lightweight-launcher\0"
+            VALUE "OriginalFilename", "lightweight-launcher.exe\0"
+            VALUE "ProductName", "$productName\0"
+            VALUE "ProductVersion", "$versionText\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
+"@
     [IO.File]::WriteAllText($RcPath, $rc, [Text.UTF8Encoding]::new($false))
 
     if ($Arch -ne "amd64") {
@@ -183,7 +243,8 @@ New-MonochromeSvg -Path (Join-Path $imgs "actionIconSvg@2x.svg") -Size 40
 New-LauncherPng -Path (Join-Path $imgs "actionDefault.png") -Size 72
 New-LauncherPng -Path (Join-Path $imgs "actionDefault@2x.png") -Size 144
 New-LauncherIco -Path $icoPath
-New-WindowsResource -IconPath $icoPath -RcPath $rcPath -SysoPath $sysoPath -Arch $Arch
+$manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+New-WindowsResource -IconPath $icoPath -RcPath $rcPath -SysoPath $sysoPath -Arch $Arch -Version $manifest.Version -ProductName $manifest.Name -CompanyName $manifest.Author
 
 Write-Host "Generated Stream Deck image assets in $imgs"
 Write-Host "Generated Windows executable icon at $icoPath"

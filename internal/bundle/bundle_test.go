@@ -56,6 +56,45 @@ func TestManifestInstallAssets(t *testing.T) {
 	assertPNGTransparentCorner(t, root, manifest.Actions[0].States[0].Image)
 }
 
+func TestWindowsExecutableResourceScriptIncludesMetadata(t *testing.T) {
+	root := repoRoot(t)
+	manifestPath := filepath.Join(root, "co.tcno.streamdeck.lightweightlauncher.sdPlugin", "manifest.json")
+	data, err := os.ReadFile(manifestPath)
+	if err != nil {
+		t.Fatalf("read manifest: %v", err)
+	}
+
+	var manifest struct {
+		Author  string `json:"Author"`
+		Name    string `json:"Name"`
+		Version string `json:"Version"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatalf("parse manifest: %v", err)
+	}
+
+	rcPath := filepath.Join(root, "cmd", "lightweight-launcher", "lightweight-launcher.rc")
+	rcData, err := os.ReadFile(rcPath)
+	if err != nil {
+		t.Fatalf("read executable resource script: %v", err)
+	}
+	text := string(rcData)
+	for _, want := range []string{
+		`1 ICON "lightweight-launcher.ico"`,
+		"1 VERSIONINFO",
+		`VALUE "CompanyName", "` + manifest.Author + `\0"`,
+		`VALUE "FileDescription", "` + manifest.Name + `\0"`,
+		`VALUE "FileVersion", "` + manifest.Version + `\0"`,
+		`VALUE "OriginalFilename", "lightweight-launcher.exe\0"`,
+		`VALUE "ProductName", "` + manifest.Name + `\0"`,
+		`VALUE "ProductVersion", "` + manifest.Version + `\0"`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("%s missing %q", rcPath, want)
+		}
+	}
+}
+
 func assertPNGSize(t *testing.T, root, manifestPath string, wantWidth, wantHeight int) {
 	t.Helper()
 	path := filepath.Join(root, "co.tcno.streamdeck.lightweightlauncher.sdPlugin", manifestPath+".png")

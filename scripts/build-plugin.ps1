@@ -16,6 +16,8 @@ $packagePath = Join-Path $distDir "LightweightLauncher.streamDeckPlugin"
 
 New-Item -ItemType Directory -Force -Path $binDir, $distDir | Out-Null
 
+& (Join-Path $PSScriptRoot "generate-assets.ps1") -Arch $Arch
+
 $env:GOOS = "windows"
 $env:GOARCH = $Arch
 $env:CGO_ENABLED = "0"

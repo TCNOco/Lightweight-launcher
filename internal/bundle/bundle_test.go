@@ -6,6 +6,8 @@ import (
 	_ "image/png"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -43,14 +45,15 @@ func TestManifestInstallAssets(t *testing.T) {
 		t.Fatalf("unexpected action/state count: %#v", manifest.Actions)
 	}
 
-	assertPNGSize(t, root, manifest.Icon, 28, 28)
-	assertPNGSize(t, root, manifest.Icon+"@2x", 56, 56)
-	assertPNGSize(t, root, manifest.CategoryIcon, 28, 28)
-	assertPNGSize(t, root, manifest.CategoryIcon+"@2x", 56, 56)
-	assertPNGSize(t, root, manifest.Actions[0].Icon, 20, 20)
-	assertPNGSize(t, root, manifest.Actions[0].Icon+"@2x", 40, 40)
+	assertPNGSize(t, root, manifest.Icon, 256, 256)
+	assertPNGSize(t, root, manifest.Icon+"@2x", 512, 512)
+	assertSVGSize(t, root, manifest.CategoryIcon, 28, 28)
+	assertSVGSize(t, root, manifest.CategoryIcon+"@2x", 56, 56)
+	assertSVGSize(t, root, manifest.Actions[0].Icon, 20, 20)
+	assertSVGSize(t, root, manifest.Actions[0].Icon+"@2x", 40, 40)
 	assertPNGSize(t, root, manifest.Actions[0].States[0].Image, 72, 72)
 	assertPNGSize(t, root, manifest.Actions[0].States[0].Image+"@2x", 144, 144)
+	assertPNGTransparentCorner(t, root, manifest.Actions[0].States[0].Image)
 }
 
 func assertPNGSize(t *testing.T, root, manifestPath string, wantWidth, wantHeight int) {
@@ -69,6 +72,67 @@ func assertPNGSize(t *testing.T, root, manifestPath string, wantWidth, wantHeigh
 	if config.Width != wantWidth || config.Height != wantHeight {
 		t.Fatalf("%s size = %dx%d, want %dx%d", path, config.Width, config.Height, wantWidth, wantHeight)
 	}
+}
+
+func assertPNGTransparentCorner(t *testing.T, root, manifestPath string) {
+	t.Helper()
+	path := filepath.Join(root, "co.tcno.streamdeck.lightweightlauncher.sdPlugin", manifestPath+".png")
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer file.Close()
+
+	img, _, err := image.Decode(file)
+	if err != nil {
+		t.Fatalf("decode %s: %v", path, err)
+	}
+	_, _, _, alpha := img.At(0, 0).RGBA()
+	if alpha != 0 {
+		t.Fatalf("%s corner alpha = %d, want 0", path, alpha)
+	}
+}
+
+func assertSVGSize(t *testing.T, root, manifestPath string, wantWidth, wantHeight int) {
+	t.Helper()
+	path := filepath.Join(root, "co.tcno.streamdeck.lightweightlauncher.sdPlugin", manifestPath+".svg")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	text := string(data)
+	if strings.Contains(text, "<rect") {
+		t.Fatalf("%s should not contain a background rectangle", path)
+	}
+	width, ok := svgAttributeInt(text, "width")
+	if !ok {
+		t.Fatalf("%s missing width", path)
+	}
+	height, ok := svgAttributeInt(text, "height")
+	if !ok {
+		t.Fatalf("%s missing height", path)
+	}
+	if width != wantWidth || height != wantHeight {
+		t.Fatalf("%s size = %dx%d, want %dx%d", path, width, height, wantWidth, wantHeight)
+	}
+}
+
+func svgAttributeInt(text, name string) (int, bool) {
+	prefix := name + `="`
+	start := strings.Index(text, prefix)
+	if start < 0 {
+		return 0, false
+	}
+	start += len(prefix)
+	end := strings.Index(text[start:], `"`)
+	if end < 0 {
+		return 0, false
+	}
+	value, err := strconv.Atoi(text[start : start+end])
+	if err != nil {
+		return 0, false
+	}
+	return value, true
 }
 
 func repoRoot(t *testing.T) string {

@@ -21,6 +21,8 @@ type Shortcut struct {
 	IconLocation     string
 }
 
+const shortcutResolveBatchSize = 64
+
 type shortcutResult struct {
 	Path string
 	Shortcut
@@ -60,6 +62,58 @@ $shortcut = $shell.CreateShortcut($path)
 }
 
 func ResolveShortcuts(paths []string) (map[string]Shortcut, error) {
+	results := make(map[string]Shortcut, len(paths))
+	if len(paths) == 0 {
+		return results, nil
+	}
+
+	err := resolveShortcutsInto(paths, results)
+	if len(results) > 0 {
+		return results, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return results, nil
+}
+
+func resolveShortcutsInto(paths []string, results map[string]Shortcut) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	if len(paths) > shortcutResolveBatchSize {
+		var firstErr error
+		for start := 0; start < len(paths); start += shortcutResolveBatchSize {
+			end := start + shortcutResolveBatchSize
+			if end > len(paths) {
+				end = len(paths)
+			}
+			if err := resolveShortcutsInto(paths[start:end], results); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+		return firstErr
+	}
+
+	batch, err := resolveShortcutsBatch(paths)
+	if err == nil {
+		mergeShortcuts(results, batch)
+		return nil
+	}
+	if len(paths) == 1 {
+		return err
+	}
+
+	mid := len(paths) / 2
+	leftErr := resolveShortcutsInto(paths[:mid], results)
+	rightErr := resolveShortcutsInto(paths[mid:], results)
+	if leftErr != nil {
+		return leftErr
+	}
+	return rightErr
+}
+
+func resolveShortcutsBatch(paths []string) (map[string]Shortcut, error) {
 	results := make(map[string]Shortcut, len(paths))
 	if len(paths) == 0 {
 		return results, nil
@@ -115,6 +169,12 @@ $results = foreach ($path in $paths) {
 		results[strings.ToLower(filepath.Clean(record.Path))] = record.Shortcut
 	}
 	return results, nil
+}
+
+func mergeShortcuts(target map[string]Shortcut, updates map[string]Shortcut) {
+	for path, shortcut := range updates {
+		target[path] = shortcut
+	}
 }
 
 func powershellOutput(ctx context.Context, script string) ([]byte, error) {

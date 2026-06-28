@@ -1,12 +1,24 @@
 {
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "Author": "TCNOco",
+  "UUID": "co.tcno.streamdeck.lightweightlauncher",
+  "CodePath": "bin/lightweight-launcher.exe",
   "CodePathWin": "bin/lightweight-launcher.exe",
   "Name": "Lightweight Launcher",
   "Description": "Launch and control a Windows executable from Stream Deck.",
   "Icon": "imgs/pluginIcon",
   "URL": "https://tcno.co",
-  "Version": "1.0.0",
+  "Version": "1.0.0.0",
   "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "6.6"
+  },
+  "OS": [
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
   "Actions": [
     {
       "UUID": "co.tcno.streamdeck.lightweightlauncher.process",

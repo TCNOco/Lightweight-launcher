@@ -89,6 +89,10 @@
         />
         <button id="closeAppPicker" type="button" title="Close app list">x</button>
       </div>
+      <div id="appPickerStatus" class="app-picker-status" role="status" aria-live="polite" hidden>
+        <span class="app-picker-spinner" aria-hidden="true"></span>
+        <span id="appPickerStatusText"></span>
+      </div>
       <div id="appList" class="app-list" role="listbox"></div>
       <p id="appListEmpty" class="app-empty">Loading apps...</p>
     </section>

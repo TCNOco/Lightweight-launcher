@@ -28,22 +28,32 @@ for (const id of [
   "appPicker",
   "appSearch",
   "closeAppPicker",
+  "appPickerStatus",
+  "appPickerStatusText",
   "appList",
   "appListEmpty",
 ]) {
   const listeners = {};
+  const classes = new Set();
   elements.set(id, {
     value: "",
     checked: false,
-    hidden: id === "appPicker",
+    hidden: id === "appPicker" || id === "appPickerStatus",
     textContent: "",
     innerHTML: "",
     listeners,
     focus() {},
     appendChild() {},
     classList: {
-      remove() {},
-      add() {},
+      remove(...names) {
+        names.forEach((name) => classes.delete(name));
+      },
+      add(name) {
+        classes.add(name);
+      },
+      contains(name) {
+        return classes.has(name);
+      },
     },
     addEventListener(type, handler) {
       listeners[type] = handler;
@@ -166,6 +176,50 @@ const apps = Array.from({ length: 35 }, (_, index) => {
     iconIndex: 0,
   };
 });
+
+elements.get("appPicker").hidden = false;
+vm.runInContext(
+  `
+  appCatalog = ${JSON.stringify(apps)};
+  appCatalogLoaded = true;
+  appCatalogFullyLoaded = false;
+  appCatalogLoading = true;
+  requestedAppIcons = new Set();
+  appIconRequestInFlight = false;
+  updateAppPickerStatus();
+  `,
+  sandbox
+);
+
+assert.strictEqual(elements.get("appPickerStatus").hidden, false);
+assert.strictEqual(elements.get("appPickerStatusText").textContent, "Finding apps... 35 found");
+assert.strictEqual(elements.get("appPickerStatus").classList.contains("loading"), true);
+
+vm.runInContext(
+  `
+  appCatalogFullyLoaded = true;
+  appCatalogLoading = false;
+  appIconRequestInFlight = true;
+  updateAppPickerStatus();
+  `,
+  sandbox
+);
+
+assert.strictEqual(elements.get("appPickerStatusText").textContent, "Loading icons... 0/35");
+assert.strictEqual(elements.get("appPickerStatus").classList.contains("loading"), true);
+
+vm.runInContext(
+  `
+  appIconRequestInFlight = false;
+  requestedAppIcons = new Set(appCatalog.map((app) => appIconRequestKey(app)));
+  updateAppPickerStatus();
+  `,
+  sandbox
+);
+
+assert.strictEqual(elements.get("appPickerStatusText").textContent, "35 apps ready");
+assert.strictEqual(elements.get("appPickerStatus").classList.contains("done"), true);
+elements.get("appPicker").hidden = true;
 
 vm.runInContext(
   `

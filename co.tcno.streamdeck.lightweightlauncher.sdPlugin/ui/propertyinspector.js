@@ -45,6 +45,8 @@ const elements = {
   appPicker: () => document.getElementById("appPicker"),
   appSearch: () => document.getElementById("appSearch"),
   closeAppPicker: () => document.getElementById("closeAppPicker"),
+  appPickerStatus: () => document.getElementById("appPickerStatus"),
+  appPickerStatusText: () => document.getElementById("appPickerStatusText"),
   appList: () => document.getElementById("appList"),
   appListEmpty: () => document.getElementById("appListEmpty"),
 };
@@ -249,6 +251,7 @@ function handleMessage(event) {
     appCatalogFullyLoaded = appCatalogFullyLoaded || !!payload.done;
     appCatalogLoaded = true;
     renderAppList();
+    updateAppPickerStatus();
     return;
   }
 
@@ -262,6 +265,7 @@ function handleMessage(event) {
     appCatalogFullyLoaded = true;
     appCatalogLoaded = true;
     renderAppList();
+    updateAppPickerStatus();
     return;
   }
 
@@ -275,6 +279,7 @@ function handleMessage(event) {
     } else if (payload.done) {
       requestNextAppIconBatch();
     }
+    updateAppPickerStatus();
     return;
   }
 
@@ -296,12 +301,15 @@ function openAppPicker() {
   elements.appPicker().hidden = false;
   elements.appSearch().value = "";
   renderAppList();
+  updateAppPickerStatus();
   window.setTimeout(() => elements.appSearch().focus(), 0);
 
   if (!appCatalogLoading) {
     appCatalogLoading = true;
     if (!appCatalogLoaded) {
       renderAppListMessage("Loading apps...");
+    } else {
+      updateAppPickerStatus();
     }
     sendToPlugin({
       event: "listApps",
@@ -311,12 +319,14 @@ function openAppPicker() {
 
 function closeAppPicker() {
   elements.appPicker().hidden = true;
+  updateAppPickerStatus();
 }
 
 function renderAppListMessage(message) {
   elements.appList().innerHTML = "";
   elements.appListEmpty().textContent = message;
   elements.appListEmpty().hidden = false;
+  updateAppPickerStatus();
 }
 
 function renderAppList() {
@@ -345,6 +355,60 @@ function renderAppList() {
   }
 
   requestNextAppIconBatch();
+  updateAppPickerStatus();
+}
+
+function updateAppPickerStatus() {
+  const node = elements.appPickerStatus();
+  const text = elements.appPickerStatusText();
+  if (!node || !text || elements.appPicker().hidden) {
+    return;
+  }
+
+  const appCount = appCatalog.length;
+  const iconStats = appIconStats();
+  let message = "";
+  let state = "";
+
+  if (appCatalogLoading || !appCatalogFullyLoaded) {
+    message = appCount > 0 ? `Finding apps... ${appCount} found` : "Finding apps...";
+    state = "loading";
+  } else if (appIconRequestInFlight || iconStats.pending > 0) {
+    message = iconStats.total > 0 ? `Loading icons... ${iconStats.loaded}/${iconStats.total}` : "Loading icons...";
+    state = "loading";
+  } else if (appCatalogLoaded) {
+    message = `${appCount} apps ready`;
+    state = "done";
+  }
+
+  node.hidden = !message;
+  text.textContent = message;
+  node.classList.remove("loading", "done");
+  if (state) {
+    node.classList.add(state);
+  }
+}
+
+function appIconStats() {
+  let total = 0;
+  let loaded = 0;
+  let pending = 0;
+  for (const app of appCatalog) {
+    if (app.resolving) {
+      continue;
+    }
+    const key = appIconRequestKey(app);
+    if (!key) {
+      continue;
+    }
+    total++;
+    if (app.iconImage) {
+      loaded++;
+    } else if (!requestedAppIcons.has(key)) {
+      pending++;
+    }
+  }
+  return { total, loaded, pending };
 }
 
 function renderAppItem(app) {

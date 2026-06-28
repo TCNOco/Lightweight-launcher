@@ -180,7 +180,7 @@ body {
   inset: 8px;
   z-index: 10;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: 8px;
   min-width: 0;
   padding: 10px;
@@ -219,6 +219,59 @@ body {
 
 .app-picker-bar button:hover {
   background: #303946;
+}
+
+.app-picker-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  padding: 0 2px;
+  color: #9ea8b6;
+  font-size: 12px;
+}
+
+.app-picker-status[hidden] {
+  display: none;
+}
+
+.app-picker-spinner {
+  position: relative;
+  flex: 0 0 auto;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #334154;
+  border-top-color: #6ca8ff;
+  border-radius: 50%;
+  animation: app-picker-spin 800ms linear infinite;
+}
+
+.app-picker-status.done {
+  color: #8de0a9;
+}
+
+.app-picker-status.done .app-picker-spinner {
+  border: 0;
+  background: #2f9e44;
+  animation: none;
+}
+
+.app-picker-status.done .app-picker-spinner::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  width: 6px;
+  height: 3px;
+  border-left: 2px solid #e6edf5;
+  border-bottom: 2px solid #e6edf5;
+  transform: rotate(-45deg);
+}
+
+@keyframes app-picker-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .app-list {

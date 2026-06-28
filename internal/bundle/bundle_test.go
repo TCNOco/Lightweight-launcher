@@ -65,9 +65,10 @@ func TestWindowsExecutableResourceScriptIncludesMetadata(t *testing.T) {
 	}
 
 	var manifest struct {
-		Author  string `json:"Author"`
-		Name    string `json:"Name"`
-		Version string `json:"Version"`
+		Author      string `json:"Author"`
+		Description string `json:"Description"`
+		Name        string `json:"Name"`
+		Version     string `json:"Version"`
 	}
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		t.Fatalf("parse manifest: %v", err)
@@ -82,9 +83,12 @@ func TestWindowsExecutableResourceScriptIncludesMetadata(t *testing.T) {
 	for _, want := range []string{
 		`1 ICON "lightweight-launcher.ico"`,
 		"1 VERSIONINFO",
+		`VALUE "Comments", "` + manifest.Description + `\0"`,
 		`VALUE "CompanyName", "` + manifest.Author + `\0"`,
-		`VALUE "FileDescription", "` + manifest.Name + `\0"`,
+		`VALUE "FileDescription", "` + manifest.Description + `\0"`,
 		`VALUE "FileVersion", "` + manifest.Version + `\0"`,
+		`VALUE "InternalName", "lightweight-launcher\0"`,
+		`VALUE "LegalCopyright", "Copyright (c) 2026 ` + manifest.Author + `\0"`,
 		`VALUE "OriginalFilename", "lightweight-launcher.exe\0"`,
 		`VALUE "ProductName", "` + manifest.Name + `\0"`,
 		`VALUE "ProductVersion", "` + manifest.Version + `\0"`,

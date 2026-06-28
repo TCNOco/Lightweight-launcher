@@ -167,13 +167,19 @@ function New-WindowsResource {
         [string]$Arch,
         [string]$Version,
         [string]$ProductName,
-        [string]$CompanyName
+        [string]$CompanyName,
+        [string]$Description,
+        [string]$Copyright,
+        [string]$Comments
     )
 
     $iconName = Split-Path -Leaf $IconPath
     $fileVersion = ConvertTo-ResourceVersion $Version
     $productName = Escape-ResourceString $ProductName
     $companyName = Escape-ResourceString $CompanyName
+    $description = Escape-ResourceString $Description
+    $copyright = Escape-ResourceString $Copyright
+    $comments = Escape-ResourceString $Comments
     $versionText = Escape-ResourceString $Version
     $rc = @"
 1 ICON "$iconName"
@@ -191,10 +197,12 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
+            VALUE "Comments", "$comments\0"
             VALUE "CompanyName", "$companyName\0"
-            VALUE "FileDescription", "$productName\0"
+            VALUE "FileDescription", "$description\0"
             VALUE "FileVersion", "$versionText\0"
             VALUE "InternalName", "lightweight-launcher\0"
+            VALUE "LegalCopyright", "$copyright\0"
             VALUE "OriginalFilename", "lightweight-launcher.exe\0"
             VALUE "ProductName", "$productName\0"
             VALUE "ProductVersion", "$versionText\0"
@@ -244,7 +252,8 @@ New-LauncherPng -Path (Join-Path $imgs "actionDefault.png") -Size 72
 New-LauncherPng -Path (Join-Path $imgs "actionDefault@2x.png") -Size 144
 New-LauncherIco -Path $icoPath
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-New-WindowsResource -IconPath $icoPath -RcPath $rcPath -SysoPath $sysoPath -Arch $Arch -Version $manifest.Version -ProductName $manifest.Name -CompanyName $manifest.Author
+$copyright = "Copyright (c) 2026 $($manifest.Author)"
+New-WindowsResource -IconPath $icoPath -RcPath $rcPath -SysoPath $sysoPath -Arch $Arch -Version $manifest.Version -ProductName $manifest.Name -CompanyName $manifest.Author -Description $manifest.Description -Copyright $copyright -Comments $manifest.Description
 
 Write-Host "Generated Stream Deck image assets in $imgs"
 Write-Host "Generated Windows executable icon at $icoPath"

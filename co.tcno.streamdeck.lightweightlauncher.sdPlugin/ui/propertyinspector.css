@@ -57,6 +57,10 @@ body {
   min-width: 0;
 }
 
+.input-row.app-path-row {
+  grid-template-columns: minmax(0, 1fr) 34px 34px;
+}
+
 .input-row button {
   min-height: 34px;
   border: 1px solid #2d3643;
@@ -67,6 +71,25 @@ body {
 
 .input-row button:hover {
   background: #303946;
+}
+
+.icon-button {
+  display: grid;
+  place-content: center;
+}
+
+.windows-mark {
+  display: grid;
+  grid-template-columns: repeat(2, 7px);
+  grid-template-rows: repeat(2, 7px);
+  gap: 2px;
+}
+
+.windows-mark span {
+  display: block;
+  width: 7px;
+  height: 7px;
+  background: #e6edf5;
 }
 
 .switch {
@@ -150,6 +173,135 @@ body {
 .status.error {
   border-color: #e03131;
   color: #ff8a8a;
+}
+
+.app-picker {
+  position: fixed;
+  inset: 8px;
+  z-index: 10;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #334154;
+  background: #171c22;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+.app-picker[hidden] {
+  display: none;
+}
+
+.app-picker-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  gap: 6px;
+  min-width: 0;
+}
+
+.app-picker-bar input {
+  min-width: 0;
+  min-height: 34px;
+  padding: 8px 10px;
+  border: 1px solid #2d3643;
+  background: #11151a;
+  color: #e6edf5;
+}
+
+.app-picker-bar button {
+  min-height: 34px;
+  border: 1px solid #2d3643;
+  background: #252c35;
+  color: #e6edf5;
+  cursor: pointer;
+}
+
+.app-picker-bar button:hover {
+  background: #303946;
+}
+
+.app-list {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
+}
+
+.app-item {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  padding: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e6edf5;
+  text-align: left;
+  cursor: pointer;
+}
+
+.app-item:hover,
+.app-item:focus-visible {
+  border-color: #334154;
+  background: #202832;
+  outline: none;
+}
+
+.app-item-icon {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+
+.app-item-icon-fallback {
+  display: grid;
+  place-content: center;
+  border: 1px solid #3a4655;
+  color: #9ea8b6;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.app-item-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.app-item-name,
+.app-item-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-item-name {
+  font-size: 13px;
+  color: #edf3fa;
+}
+
+.app-item-path {
+  font-size: 11px;
+  color: #95a2b3;
+}
+
+.app-empty {
+  margin: 0;
+  padding: 8px 2px 0;
+  color: #9ea8b6;
+  font-size: 12px;
+}
+
+.app-empty[hidden] {
+  display: none;
 }
 
 ::-webkit-scrollbar {

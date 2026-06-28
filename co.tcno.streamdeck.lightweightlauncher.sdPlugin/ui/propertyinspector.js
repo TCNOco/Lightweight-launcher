@@ -29,6 +29,7 @@ const elements = {
   appPath: () => document.getElementById("appPath"),
   startIn: () => document.getElementById("startIn"),
   args: () => document.getElementById("arguments"),
+  browseApps: () => document.getElementById("browseApps"),
   browseAppPath: () => document.getElementById("browseAppPath"),
   browseStartIn: () => document.getElementById("browseStartIn"),
   runAsAdmin: () => document.getElementById("runAsAdmin"),
@@ -38,10 +39,19 @@ const elements = {
   useAppIcon: () => document.getElementById("useAppIcon"),
   longPressToExit: () => document.getElementById("longPressToExit"),
   status: () => document.getElementById("status"),
+  appPicker: () => document.getElementById("appPicker"),
+  appSearch: () => document.getElementById("appSearch"),
+  closeAppPicker: () => document.getElementById("closeAppPicker"),
+  appList: () => document.getElementById("appList"),
+  appListEmpty: () => document.getElementById("appListEmpty"),
 };
 
 const settings = { ...DEFAULT_SETTINGS };
 let resolveTimer = null;
+let appCatalog = [];
+let filteredApps = [];
+let appCatalogLoaded = false;
+let appCatalogLoading = false;
 
 function safeJsonParse(value) {
   if (value && typeof value === "object") {
@@ -221,6 +231,18 @@ function handleMessage(event) {
     return;
   }
 
+  if (payload.event === "appsListed") {
+    appCatalogLoading = false;
+    if (payload.error) {
+      renderAppListMessage(`Error: ${payload.error}`);
+      return;
+    }
+    appCatalog = Array.isArray(payload.apps) ? payload.apps : [];
+    appCatalogLoaded = true;
+    renderAppList();
+    return;
+  }
+
   if (payload.message) {
     renderStatus(String(payload.message), payload.state || "");
   }
@@ -233,6 +255,154 @@ function debounceResolve(value) {
       sendResolvedPathRequest();
     }
   }, 300);
+}
+
+function openAppPicker() {
+  elements.appPicker().hidden = false;
+  elements.appSearch().value = "";
+  renderAppList();
+  window.setTimeout(() => elements.appSearch().focus(), 0);
+
+  if (!appCatalogLoaded && !appCatalogLoading) {
+    appCatalogLoading = true;
+    renderAppListMessage("Loading apps...");
+    sendToPlugin({
+      event: "listApps",
+    });
+  }
+}
+
+function closeAppPicker() {
+  elements.appPicker().hidden = true;
+}
+
+function renderAppListMessage(message) {
+  elements.appList().innerHTML = "";
+  elements.appListEmpty().textContent = message;
+  elements.appListEmpty().hidden = false;
+}
+
+function renderAppList() {
+  const list = elements.appList();
+  const empty = elements.appListEmpty();
+  const query = elements.appSearch().value.trim().toLowerCase();
+  const terms = query ? query.split(/\s+/).filter(Boolean) : [];
+
+  filteredApps = appCatalog.filter((app) => {
+    if (terms.length === 0) {
+      return true;
+    }
+    const haystack = [app.name, app.path, app.targetPath, app.source]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return terms.every((term) => haystack.includes(term));
+  });
+
+  list.innerHTML = "";
+  empty.hidden = filteredApps.length > 0 || appCatalogLoading;
+  empty.textContent = appCatalogLoaded ? "No apps found." : "Loading apps...";
+
+  for (const app of filteredApps) {
+    list.appendChild(renderAppItem(app));
+  }
+}
+
+function renderAppItem(app) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "app-item";
+  button.setAttribute("role", "option");
+  button.title = app.targetPath || app.path || app.name || "";
+  button.addEventListener("click", () => selectCatalogApp(app));
+
+  const icon = document.createElement(app.iconImage ? "img" : "span");
+  icon.className = app.iconImage ? "app-item-icon" : "app-item-icon app-item-icon-fallback";
+  if (app.iconImage) {
+    icon.src = app.iconImage;
+    icon.alt = "";
+  } else {
+    icon.textContent = (app.name || "?").slice(0, 1).toUpperCase();
+  }
+
+  const text = document.createElement("span");
+  text.className = "app-item-text";
+
+  const name = document.createElement("span");
+  name.className = "app-item-name";
+  name.textContent = app.name || app.path || "App";
+
+  const path = document.createElement("span");
+  path.className = "app-item-path";
+  path.textContent = app.targetPath || app.path || "";
+
+  text.appendChild(name);
+  text.appendChild(path);
+  button.appendChild(icon);
+  button.appendChild(text);
+  return button;
+}
+
+function selectCatalogApp(app) {
+  if (!app || !app.path) {
+    return;
+  }
+
+  closeAppPicker();
+  elements.appPath().value = app.path;
+  settings.resolvedPath = "";
+  settings.scriptPath = "";
+  settings.iconImage = "";
+  settings.iconSource = "";
+  settings.iconIndex = 0;
+  persistSettings();
+  sendResolvedPathRequest();
+}
+
+function handleAppPickerKeydown(event) {
+  if (elements.appPicker().hidden) {
+    return;
+  }
+
+  if (event.key === "Escape") {
+    closeAppPicker();
+    event.preventDefault();
+    return;
+  }
+
+  if (event.key === "Enter" && filteredApps.length > 0) {
+    selectCatalogApp(filteredApps[0]);
+    event.preventDefault();
+    return;
+  }
+
+  if (isEditableTarget(event.target)) {
+    return;
+  }
+
+  const search = elements.appSearch();
+  if (event.key === "Backspace") {
+    search.value = search.value.slice(0, -1);
+    renderAppList();
+    search.focus();
+    event.preventDefault();
+    return;
+  }
+
+  if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    search.value += event.key;
+    renderAppList();
+    search.focus();
+    event.preventDefault();
+  }
+}
+
+function isEditableTarget(target) {
+  if (!target) {
+    return false;
+  }
+  const tagName = String(target.tagName || "").toLowerCase();
+  return tagName === "input" || tagName === "textarea" || target.isContentEditable;
 }
 
 function bindInputs() {
@@ -252,6 +422,17 @@ function bindInputs() {
       settings: currentActionSettings(),
     });
   });
+
+  elements.browseApps().addEventListener("click", openAppPicker);
+  elements.closeAppPicker().addEventListener("click", closeAppPicker);
+  elements.appSearch().addEventListener("input", renderAppList);
+  elements.appSearch().addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && filteredApps.length > 0) {
+      selectCatalogApp(filteredApps[0]);
+      event.preventDefault();
+    }
+  });
+  document.addEventListener("keydown", handleAppPickerKeydown);
 
   elements.browseStartIn().addEventListener("click", () => {
     renderStatus("Opening folder picker...");

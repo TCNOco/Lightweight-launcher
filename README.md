@@ -39,7 +39,7 @@ The property inspector accepts normal Windows paths. If you choose a shortcut or
 - `Start without tabbing in` requests `SW_SHOWNOACTIVATE` through `ShellExecuteW`.
 - `Start hidden` launches normal apps minimized and starts script hosts with no console window.
 - `Use app icon` extracts the selected executable or shortcut icon and applies it to the key.
-- The file and folder buttons open native Windows pickers from the plugin process.
+- The App path row can open either a native file picker or a searchable Start Menu/Desktop app list.
 
 ## Install
 
@@ -76,6 +76,8 @@ Restart the Stream Deck app after replacing a development copy.
 5. Adjust **Start in**, **Arguments**, and the launch options.
 
 The Stream Deck app still controls the key title. The plugin supplies the default key image and the launch behavior.
+
+The Windows icon button beside **App path** crawls the Start Menu and Desktop folders only when pressed. The app list is sorted by name, shows extracted icons, and filters as you type.
 
 ## Build Options
 

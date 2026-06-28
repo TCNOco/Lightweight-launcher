@@ -10,7 +10,7 @@
     <main class="panel">
       <label class="field">
         <span class="field-label">App path</span>
-        <span class="input-row">
+        <span class="input-row app-path-row">
           <input
             id="appPath"
             type="text"
@@ -18,6 +18,11 @@
             spellcheck="false"
             placeholder="C:\Program Files\..."
           />
+          <button id="browseApps" class="icon-button" type="button" title="Choose from detected apps">
+            <span class="windows-mark" aria-hidden="true">
+              <span></span><span></span><span></span><span></span>
+            </span>
+          </button>
           <button id="browseAppPath" type="button" title="Browse for an app, shortcut, or script">...</button>
         </span>
       </label>
@@ -72,6 +77,21 @@
 
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </main>
+
+    <section id="appPicker" class="app-picker" aria-label="Detected apps" hidden>
+      <div class="app-picker-bar">
+        <input
+          id="appSearch"
+          type="text"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Search apps"
+        />
+        <button id="closeAppPicker" type="button" title="Close app list">x</button>
+      </div>
+      <div id="appList" class="app-list" role="listbox"></div>
+      <p id="appListEmpty" class="app-empty">Loading apps...</p>
+    </section>
 
     <script src="propertyinspector.js"></script>
   </body>

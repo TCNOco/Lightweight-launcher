@@ -28,8 +28,11 @@ var (
 type runtime struct {
 	client *sdws.Client
 
-	mu      sync.Mutex
-	presses map[string]*pressState
+	mu             sync.Mutex
+	presses        map[string]*pressState
+	appCatalogOnce sync.Once
+	appCatalog     []launcher.AppEntry
+	appCatalogErr  error
 }
 
 type pressState struct {
@@ -57,10 +60,11 @@ type sendToPluginPayload struct {
 }
 
 type propertyInspectorResponse struct {
-	Event    string             `json:"event"`
-	Target   string             `json:"target,omitempty"`
-	Settings *launcher.Settings `json:"settings,omitempty"`
-	Error    string             `json:"error,omitempty"`
+	Event    string              `json:"event"`
+	Target   string              `json:"target,omitempty"`
+	Settings *launcher.Settings  `json:"settings,omitempty"`
+	Apps     []launcher.AppEntry `json:"apps,omitempty"`
+	Error    string              `json:"error,omitempty"`
 }
 
 func Run(args Args) error {
@@ -197,6 +201,8 @@ func (rt *runtime) handleSendToPlugin(event streamDeckEvent) {
 		go rt.pickAppPath(event, payload.Settings, payload.ActionContext)
 	case "pickStartIn":
 		go rt.pickStartIn(event, payload.Settings)
+	case "listApps":
+		go rt.listApps(event)
 	}
 }
 
@@ -242,6 +248,24 @@ func (rt *runtime) pickStartIn(event streamDeckEvent, settings launcher.Settings
 	settings.StartInEdited = true
 	response.Settings = &settings
 	rt.sendToPropertyInspector(event, response)
+}
+
+func (rt *runtime) listApps(event streamDeckEvent) {
+	apps, err := rt.installedApps()
+	response := propertyInspectorResponse{Event: "appsListed"}
+	if err != nil {
+		response.Error = err.Error()
+	} else {
+		response.Apps = apps
+	}
+	rt.sendToPropertyInspector(event, response)
+}
+
+func (rt *runtime) installedApps() ([]launcher.AppEntry, error) {
+	rt.appCatalogOnce.Do(func() {
+		rt.appCatalog, rt.appCatalogErr = launcher.ListInstalledApps()
+	})
+	return rt.appCatalog, rt.appCatalogErr
 }
 
 func (rt *runtime) launch(context string, settings launcher.Settings) {

@@ -14,6 +14,7 @@ import (
 
 const (
 	streamDeckIconSize = 144
+	appListIconSize    = 32
 	biRGB              = 0
 	dibRGBColors       = 0
 	diNormal           = 0x0003
@@ -52,13 +53,21 @@ type bitmapInfo struct {
 }
 
 func ExtractIconImage(path string, index int) (string, error) {
-	hicon, err := extractIcon(path, index, streamDeckIconSize)
+	return ExtractIconImageSize(path, index, streamDeckIconSize)
+}
+
+func ExtractAppListIconImage(path string, index int) (string, error) {
+	return ExtractIconImageSize(path, index, appListIconSize)
+}
+
+func ExtractIconImageSize(path string, index, size int) (string, error) {
+	hicon, err := extractIcon(path, index, size)
 	if err != nil {
 		return "", err
 	}
 	defer destroyIcon.Call(hicon)
 
-	img, err := iconToImage(hicon, streamDeckIconSize)
+	img, err := iconToImage(hicon, size)
 	if err != nil {
 		return "", err
 	}

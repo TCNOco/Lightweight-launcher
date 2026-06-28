@@ -1,0 +1,45 @@
+param(
+    [ValidateSet("amd64", "arm64")]
+    [string]$Arch = "amd64",
+    [switch]$SkipTests
+)
+
+$ErrorActionPreference = "Stop"
+
+$root = Resolve-Path (Join-Path $PSScriptRoot "..")
+$pluginName = "co.tcno.streamdeck.lightweightlauncher.sdPlugin"
+$pluginDir = Join-Path $root $pluginName
+$binDir = Join-Path $pluginDir "bin"
+$distDir = Join-Path $root "dist"
+$exePath = Join-Path $binDir "lightweight-launcher.exe"
+$packagePath = Join-Path $distDir "LightweightLauncher.streamDeckPlugin"
+
+New-Item -ItemType Directory -Force -Path $binDir, $distDir | Out-Null
+
+$env:GOOS = "windows"
+$env:GOARCH = $Arch
+$env:CGO_ENABLED = "0"
+
+if (-not $SkipTests) {
+    $env:GOCACHE = Join-Path $root ".gocache"
+    $env:GOMODCACHE = Join-Path $root ".gomodcache"
+    go test ./...
+}
+
+$env:GOCACHE = Join-Path $root ".gocache"
+$env:GOMODCACHE = Join-Path $root ".gomodcache"
+go build -trimpath -ldflags "-s -w" -o $exePath ./cmd/lightweight-launcher
+
+$zipPath = Join-Path $distDir "LightweightLauncher.zip"
+if (Test-Path $packagePath) {
+    Remove-Item -LiteralPath $packagePath -Force
+}
+if (Test-Path $zipPath) {
+    Remove-Item -LiteralPath $zipPath -Force
+}
+
+Compress-Archive -Path $pluginDir -DestinationPath $zipPath -Force
+Move-Item -LiteralPath $zipPath -Destination $packagePath
+
+Write-Host "Built $exePath"
+Write-Host "Packaged $packagePath"

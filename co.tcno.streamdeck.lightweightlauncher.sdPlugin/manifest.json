@@ -10,7 +10,7 @@
   "Actions": [
     {
       "UUID": "co.tcno.streamdeck.lightweightlauncher.process",
-      "Name": "Launch Process",
+      "Name": "Process Launcher",
       "Icon": "imgs/actionIcon",
       "Tooltip": "Launch the configured process",
       "Controllers": [

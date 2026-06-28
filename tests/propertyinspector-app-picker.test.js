@@ -116,6 +116,26 @@ const shortcutOnlyMerged = vm.runInContext(
 assert.strictEqual(shortcutOnlyMerged.length, 1);
 assert.strictEqual(shortcutOnlyMerged[0].path, "C:\\Tools\\App.exe");
 
+messages.length = 0;
+sandbox.selectedApp = {
+  name: "Discord",
+  path: "C:\\Users\\tcno\\AppData\\Local\\Discord\\Update.exe",
+  targetPath: "C:\\Users\\tcno\\AppData\\Local\\Discord\\Update.exe",
+  startIn: "C:\\Users\\tcno\\AppData\\Local\\Discord",
+  arguments: "--processStart Discord.exe",
+  iconSource: "C:\\Users\\tcno\\AppData\\Local\\Discord\\app.ico",
+  iconIndex: 0,
+  iconImage: "data:image/png;base64,AA==",
+};
+vm.runInContext("selectCatalogApp(selectedApp)", sandbox);
+assert.strictEqual(messages[0].event, "setSettings");
+assert.strictEqual(messages[0].payload.appPath, sandbox.selectedApp.path);
+assert.strictEqual(messages[0].payload.preferredIconSource, sandbox.selectedApp.iconSource);
+assert.strictEqual(messages[0].payload.iconSource, sandbox.selectedApp.iconSource);
+assert.strictEqual(messages[0].payload.startIn, sandbox.selectedApp.startIn);
+assert.strictEqual(messages[0].payload.arguments, sandbox.selectedApp.arguments);
+messages.length = 0;
+
 const apps = Array.from({ length: 35 }, (_, index) => {
   const suffix = String(index).padStart(2, "0");
   return {

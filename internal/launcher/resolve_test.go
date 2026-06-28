@@ -222,6 +222,28 @@ func TestResolveSettingsClearsIconWhenDisabled(t *testing.T) {
 	}
 }
 
+func TestResolveSettingsUsesPreferredIconSourceForExecutable(t *testing.T) {
+	iconSource := filepath.Join(windowsRoot(), "System32", "notepad.exe")
+	if _, err := os.Stat(iconSource); err != nil {
+		t.Skipf("system icon source not available: %v", err)
+	}
+
+	settings, err := ResolveSettings(Settings{
+		AppPath:             filepath.Join(t.TempDir(), "Update.exe"),
+		PreferredIconSource: iconSource,
+		PreferredIconIndex:  0,
+	})
+	if err != nil {
+		t.Fatalf("ResolveSettings returned error: %v", err)
+	}
+	if !samePath(settings.IconSource, iconSource) {
+		t.Fatalf("icon source = %q, want preferred source %q", settings.IconSource, iconSource)
+	}
+	if settings.IconImage == "" {
+		t.Fatal("preferred icon image was not extracted")
+	}
+}
+
 func TestParseIconLocation(t *testing.T) {
 	path, index, ok := parseIconLocation(`"%SystemRoot%\System32\shell32.dll",42`)
 	if !ok {

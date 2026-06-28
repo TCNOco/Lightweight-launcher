@@ -12,6 +12,8 @@ const DEFAULT_SETTINGS = {
   iconImage: "",
   iconSource: "",
   iconIndex: 0,
+  preferredIconSource: "",
+  preferredIconIndex: 0,
   longPressToExit: false,
   startInEdited: false,
   argumentsEdited: false,
@@ -84,6 +86,8 @@ function currentActionSettings() {
     iconImage: settings.iconImage || "",
     iconSource: settings.iconSource || "",
     iconIndex: Number.isInteger(settings.iconIndex) ? settings.iconIndex : 0,
+    preferredIconSource: settings.preferredIconSource || "",
+    preferredIconIndex: Number.isInteger(settings.preferredIconIndex) ? settings.preferredIconIndex : 0,
     longPressToExit: elements.longPressToExit().checked,
     startInEdited: !!settings.startInEdited,
     argumentsEdited: !!settings.argumentsEdited,
@@ -390,6 +394,8 @@ function selectCatalogApp(app) {
   settings.iconImage = app.iconImage || "";
   settings.iconSource = app.iconSource || "";
   settings.iconIndex = Number.isInteger(app.iconIndex) ? app.iconIndex : 0;
+  settings.preferredIconSource = app.iconSource || "";
+  settings.preferredIconIndex = Number.isInteger(app.iconIndex) ? app.iconIndex : 0;
   settings.startInEdited = false;
   settings.argumentsEdited = false;
   persistSettings();
@@ -688,6 +694,8 @@ function bindInputs() {
     settings.iconImage = "";
     settings.iconSource = "";
     settings.iconIndex = 0;
+    settings.preferredIconSource = "";
+    settings.preferredIconIndex = 0;
     persistSettings();
     debounceResolve(elements.appPath().value.trim());
   });

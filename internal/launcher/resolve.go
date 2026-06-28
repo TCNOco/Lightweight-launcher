@@ -87,6 +87,9 @@ func ResolveSettings(settings Settings) (Settings, error) {
 	iconSource := ""
 	if strings.EqualFold(ext, ".exe") && settings.ScriptPath == "" {
 		iconSource = appPath
+		if settings.PreferredIconSource != "" {
+			iconSource = settings.PreferredIconSource
+		}
 	}
 	if !settings.StartInEdited {
 		if settings.ScriptPath != "" {
@@ -95,7 +98,11 @@ func ResolveSettings(settings Settings) (Settings, error) {
 			settings.StartIn = filepath.Dir(appPath)
 		}
 	}
-	return resolveIconSettings(settings, iconSource, 0), nil
+	iconIndex := 0
+	if settings.PreferredIconSource != "" && samePath(iconSource, settings.PreferredIconSource) {
+		iconIndex = settings.PreferredIconIndex
+	}
+	return resolveIconSettings(settings, iconSource, iconIndex), nil
 }
 
 func resolveScriptSettings(settings Settings, ext, scriptPath, scriptArgs string) (Settings, error) {

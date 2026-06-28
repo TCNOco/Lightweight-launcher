@@ -232,6 +232,11 @@ func (rt *runtime) pickAppPath(event streamDeckEvent, settings launcher.Settings
 
 	settings.AppPath = path
 	settings.ResolvedPath = ""
+	settings.IconImage = ""
+	settings.IconSource = ""
+	settings.IconIndex = 0
+	settings.PreferredIconSource = ""
+	settings.PreferredIconIndex = 0
 	resolved, err := launcher.ResolveSettings(settings)
 	if err != nil {
 		response.Error = err.Error()

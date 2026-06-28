@@ -13,7 +13,10 @@ type AppEntry struct {
 	Name       string `json:"name"`
 	Path       string `json:"path"`
 	TargetPath string `json:"targetPath,omitempty"`
+	Arguments  string `json:"arguments,omitempty"`
 	IconImage  string `json:"iconImage,omitempty"`
+	IconSource string `json:"iconSource,omitempty"`
+	IconIndex  int    `json:"iconIndex,omitempty"`
 	Source     string `json:"source,omitempty"`
 }
 
@@ -23,32 +26,8 @@ type appCandidate struct {
 }
 
 func ListInstalledApps() ([]AppEntry, error) {
-	var candidates []appCandidate
-	entriesByPath := map[string]AppEntry{}
-	for _, root := range appCatalogRoots() {
-		candidates = append(candidates, scanAppRoot(root.Path, root.Source, root.Recursive)...)
-	}
-
-	shortcuts := resolveShortcutCandidates(candidates)
-	for _, candidate := range candidates {
-		entry, ok := appEntryFromPathWithShortcuts(candidate.Path, candidate.Source, shortcuts)
-		if !ok {
-			continue
-		}
-		key := strings.ToLower(filepath.Clean(entry.Path))
-		if key == "" {
-			continue
-		}
-		if _, exists := entriesByPath[key]; exists {
-			continue
-		}
-		entriesByPath[key] = entry
-	}
-
-	entries := make([]AppEntry, 0, len(entriesByPath))
-	for _, entry := range entriesByPath {
-		entries = append(entries, entry)
-	}
+	entries := ListAppCandidates()
+	entries = MergeAppEntries(entries, ResolveAppShortcuts(entries))
 	sort.Slice(entries, func(i, j int) bool {
 		left := strings.ToLower(entries[i].Name)
 		right := strings.ToLower(entries[j].Name)
@@ -58,6 +37,63 @@ func ListInstalledApps() ([]AppEntry, error) {
 		return left < right
 	})
 	return entries, nil
+}
+
+func ListAppCandidates() []AppEntry {
+	return collectAppCandidates(0, nil)
+}
+
+func StreamAppCandidates(batchSize int, emit func([]AppEntry)) []AppEntry {
+	return collectAppCandidates(batchSize, emit)
+}
+
+func collectAppCandidates(batchSize int, emit func([]AppEntry)) []AppEntry {
+	entriesByPath := map[string]AppEntry{}
+	entries := make([]AppEntry, 0)
+	pending := make([]AppEntry, 0, batchSize)
+	addEntry := func(path, source string) {
+		entry, ok := quickAppEntryFromPath(path, source)
+		if !ok {
+			return
+		}
+		key := strings.ToLower(filepath.Clean(entry.Path))
+		if key == "" {
+			return
+		}
+		if _, exists := entriesByPath[key]; exists {
+			return
+		}
+		entriesByPath[key] = entry
+		entries = append(entries, entry)
+		if emit == nil || batchSize <= 0 {
+			return
+		}
+		pending = append(pending, entry)
+		if len(pending) < batchSize {
+			return
+		}
+		emit(append([]AppEntry(nil), pending...))
+		pending = pending[:0]
+	}
+
+	for _, root := range appCatalogRoots() {
+		walkAppRoot(root.Path, root.Source, root.Recursive, func(candidate appCandidate) {
+			addEntry(candidate.Path, candidate.Source)
+		})
+	}
+
+	if len(pending) > 0 {
+		emit(append([]AppEntry(nil), pending...))
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		left := strings.ToLower(entries[i].Name)
+		right := strings.ToLower(entries[j].Name)
+		if left == right {
+			return strings.ToLower(entries[i].Path) < strings.ToLower(entries[j].Path)
+		}
+		return left < right
+	})
+	return entries
 }
 
 type appCatalogRoot struct {
@@ -107,12 +143,19 @@ func appCatalogRoots() []appCatalogRoot {
 
 func scanAppRoot(root, source string, recursive bool) []appCandidate {
 	var candidates []appCandidate
+	walkAppRoot(root, source, recursive, func(candidate appCandidate) {
+		candidates = append(candidates, candidate)
+	})
+	return candidates
+}
+
+func walkAppRoot(root, source string, recursive bool, emit func(appCandidate)) {
 	handle := func(path string, d os.DirEntry) {
 		if d.IsDir() {
 			return
 		}
 		if supportedExtensions[strings.ToLower(filepath.Ext(path))] {
-			candidates = append(candidates, appCandidate{Path: normalizePath(path), Source: source})
+			emit(appCandidate{Path: normalizePath(path), Source: source})
 		}
 	}
 
@@ -124,21 +167,38 @@ func scanAppRoot(root, source string, recursive bool) []appCandidate {
 			handle(path, d)
 			return nil
 		})
-		return candidates
+		return
 	}
 
 	items, err := os.ReadDir(root)
 	if err != nil {
-		return candidates
+		return
 	}
 	for _, item := range items {
 		handle(filepath.Join(root, item.Name()), item)
 	}
-	return candidates
 }
 
 func appEntryFromPath(path, source string) (AppEntry, bool) {
 	return appEntryFromPathWithShortcuts(path, source, nil)
+}
+
+func quickAppEntryFromPath(path, source string) (AppEntry, bool) {
+	ext := strings.ToLower(filepath.Ext(path))
+	if !supportedExtensions[ext] {
+		return AppEntry{}, false
+	}
+
+	entry := AppEntry{
+		Name:   strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
+		Path:   normalizePath(path),
+		Source: source,
+	}
+	if ext == ".exe" {
+		entry.TargetPath = entry.Path
+		entry.IconSource = entry.Path
+	}
+	return entry, entry.Path != ""
 }
 
 func appEntryFromPathWithShortcuts(path, source string, shortcuts map[string]Shortcut) (AppEntry, bool) {
@@ -176,12 +236,58 @@ func appEntryFromPathWithShortcuts(path, source string, shortcuts map[string]Sho
 	}
 
 	if iconSource != "" {
-		if icon, err := ExtractAppListIconImage(iconSource, iconIndex); err == nil {
-			entry.IconImage = icon
-		}
+		entry.IconSource = iconSource
+		entry.IconIndex = iconIndex
 	}
 
 	return entry, entry.Path != ""
+}
+
+func ResolveAppShortcuts(apps []AppEntry) []AppEntry {
+	shortcuts := resolveShortcutEntries(apps)
+	out := make([]AppEntry, 0, len(shortcuts))
+	for _, app := range apps {
+		if !strings.EqualFold(filepath.Ext(app.Path), ".lnk") {
+			continue
+		}
+		shortcut, ok := shortcuts[strings.ToLower(filepath.Clean(app.Path))]
+		if !ok || shortcut.TargetPath == "" {
+			continue
+		}
+		targetPath := normalizePath(shortcut.TargetPath)
+		iconSource, iconIndex := shortcutIconSource(shortcut, targetPath)
+		out = append(out, AppEntry{
+			Name:       app.Name,
+			Path:       normalizePath(app.Path),
+			TargetPath: targetPath,
+			Arguments:  shortcut.Arguments,
+			IconSource: iconSource,
+			IconIndex:  iconIndex,
+			Source:     app.Source,
+		})
+	}
+	return out
+}
+
+func LoadAppIcons(apps []AppEntry) []AppEntry {
+	out := make([]AppEntry, 0, len(apps))
+	for _, app := range apps {
+		iconSource := normalizePath(app.IconSource)
+		if iconSource == "" {
+			continue
+		}
+		icon, err := ExtractAppListIconImage(iconSource, app.IconIndex)
+		if err != nil {
+			continue
+		}
+		out = append(out, AppEntry{
+			Path:       normalizePath(app.Path),
+			IconImage:  icon,
+			IconSource: iconSource,
+			IconIndex:  app.IconIndex,
+		})
+	}
+	return out
 }
 
 func resolveShortcutCandidates(candidates []appCandidate) map[string]Shortcut {
@@ -197,4 +303,157 @@ func resolveShortcutCandidates(candidates []appCandidate) map[string]Shortcut {
 		return map[string]Shortcut{}
 	}
 	return shortcuts
+}
+
+func resolveShortcutEntries(apps []AppEntry) map[string]Shortcut {
+	paths := make([]string, 0)
+	for _, app := range apps {
+		if strings.EqualFold(filepath.Ext(app.Path), ".lnk") {
+			paths = append(paths, app.Path)
+		}
+	}
+
+	shortcuts, err := ResolveShortcuts(paths)
+	if err != nil {
+		return map[string]Shortcut{}
+	}
+	return shortcuts
+}
+
+func MergeAppEntries(base []AppEntry, updates []AppEntry) []AppEntry {
+	merged := make([]AppEntry, 0, len(base)+len(updates))
+	indexByPath := make(map[string]int, len(base)+len(updates))
+	for _, app := range base {
+		keys := appIdentityKeys(app)
+		if len(keys) == 0 {
+			continue
+		}
+		for _, key := range keys {
+			indexByPath[key] = len(merged)
+		}
+		merged = append(merged, app)
+	}
+	for _, update := range updates {
+		key := appIdentityKey(update)
+		if key == "" {
+			continue
+		}
+		if idx, ok := indexByPath[key]; ok {
+			removeOldPathAlias(merged, indexByPath, idx, update)
+			merged[idx] = mergeAppEntry(merged[idx], update)
+			for _, alias := range appIdentityKeys(merged[idx]) {
+				indexByPath[alias] = idx
+			}
+			continue
+		}
+		if update.TargetPath != "" {
+			if oldKey := appPathKey(update.Path); oldKey != key {
+				if idx, ok := indexByPath[oldKey]; ok {
+					merged[idx] = mergeAppEntry(merged[idx], update)
+					delete(indexByPath, oldKey)
+					for _, alias := range appIdentityKeys(merged[idx]) {
+						indexByPath[alias] = idx
+					}
+					continue
+				}
+			}
+		}
+		for _, alias := range appIdentityKeys(update) {
+			indexByPath[alias] = len(merged)
+		}
+		merged = append(merged, update)
+	}
+	merged = compactAppEntries(merged)
+	sort.Slice(merged, func(i, j int) bool {
+		left := strings.ToLower(merged[i].Name)
+		right := strings.ToLower(merged[j].Name)
+		if left == right {
+			return strings.ToLower(merged[i].Path) < strings.ToLower(merged[j].Path)
+		}
+		return left < right
+	})
+	return merged
+}
+
+func removeOldPathAlias(merged []AppEntry, indexByPath map[string]int, keepIndex int, update AppEntry) {
+	if update.TargetPath == "" {
+		return
+	}
+	oldKey := appPathKey(update.Path)
+	newKey := appIdentityKey(update)
+	if oldKey == "" || oldKey == newKey {
+		return
+	}
+	oldIndex, ok := indexByPath[oldKey]
+	if !ok || oldIndex == keepIndex {
+		return
+	}
+	merged[keepIndex] = mergeAppEntry(merged[keepIndex], merged[oldIndex])
+	merged[oldIndex] = AppEntry{}
+	delete(indexByPath, oldKey)
+}
+
+func compactAppEntries(entries []AppEntry) []AppEntry {
+	out := entries[:0]
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.Path) == "" {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+func appIdentityKey(app AppEntry) string {
+	if app.TargetPath != "" {
+		return "target:" + strings.ToLower(filepath.Clean(app.TargetPath)) + "\x00" + strings.TrimSpace(app.Arguments)
+	}
+	return appPathKey(app.Path)
+}
+
+func appIdentityKeys(app AppEntry) []string {
+	keys := []string{}
+	if key := appIdentityKey(app); key != "" {
+		keys = append(keys, key)
+	}
+	if key := appPathKey(app.Path); key != "" {
+		if len(keys) == 0 || key != keys[0] {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+func appPathKey(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return ""
+	}
+	return "path:" + strings.ToLower(filepath.Clean(path))
+}
+
+func mergeAppEntry(base, update AppEntry) AppEntry {
+	if update.Name != "" {
+		base.Name = update.Name
+	}
+	if update.Path != "" {
+		base.Path = normalizePath(update.Path)
+	}
+	if update.TargetPath != "" {
+		base.TargetPath = normalizePath(update.TargetPath)
+	}
+	if update.Arguments != "" {
+		base.Arguments = update.Arguments
+	}
+	if update.IconImage != "" {
+		base.IconImage = update.IconImage
+	}
+	if update.IconSource != "" {
+		base.IconSource = normalizePath(update.IconSource)
+		base.IconIndex = update.IconIndex
+	}
+	if update.Source != "" {
+		base.Source = update.Source
+	}
+	return base
 }

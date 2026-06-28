@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -43,7 +44,7 @@ $shortcut = $shell.CreateShortcut($path)
 } | ConvertTo-Json -Compress
 `, encodedPath)
 
-	out, err := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script).CombinedOutput()
+	out, err := powershellOutput(ctx, script)
 	if ctx.Err() != nil {
 		return Shortcut{}, ctx.Err()
 	}
@@ -92,7 +93,7 @@ $results = foreach ($path in $paths) {
 @($results) | ConvertTo-Json -Compress
 `, encodedPaths)
 
-	out, err := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script).CombinedOutput()
+	out, err := powershellOutput(ctx, script)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -114,4 +115,13 @@ $results = foreach ($path in $paths) {
 		results[strings.ToLower(filepath.Clean(record.Path))] = record.Shortcut
 	}
 	return results, nil
+}
+
+func powershellOutput(ctx context.Context, script string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: createNoWindow,
+	}
+	return cmd.CombinedOutput()
 }

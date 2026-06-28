@@ -104,6 +104,12 @@ func assertSVGSize(t *testing.T, root, manifestPath string, wantWidth, wantHeigh
 	if strings.Contains(text, "<rect") {
 		t.Fatalf("%s should not contain a background rectangle", path)
 	}
+	if strings.Contains(text, "<text") {
+		t.Fatalf("%s should use path geometry instead of SVG text", path)
+	}
+	if !strings.Contains(text, "<path") {
+		t.Fatalf("%s should contain a path for the LL mark", path)
+	}
 	width, ok := svgAttributeInt(text, "width")
 	if !ok {
 		t.Fatalf("%s missing width", path)

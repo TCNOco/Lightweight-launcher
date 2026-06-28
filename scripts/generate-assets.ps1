@@ -64,13 +64,10 @@ function New-MonochromeSvg {
         [int]$Size
     )
 
-    $stroke = [Math]::Max(2, [int]($Size * 0.11))
-    $radius = [Math]::Round(($Size / 2) - $stroke - 1, 2)
-    $fontSize = [Math]::Max(6, [int]($Size * 0.34))
     $svg = @"
-<svg xmlns="http://www.w3.org/2000/svg" width="$Size" height="$Size" viewBox="0 0 $Size $Size">
-  <circle cx="$($Size / 2)" cy="$($Size / 2)" r="$radius" fill="none" stroke="#fff" stroke-width="$stroke"/>
-  <text x="50%" y="50%" fill="#fff" font-family="Segoe UI, Arial, sans-serif" font-size="$fontSize" font-weight="700" text-anchor="middle" dominant-baseline="central">LL</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="$Size" height="$Size" viewBox="0 0 100 100" fill="none">
+  <circle cx="50" cy="50" r="36" stroke="#fff" stroke-width="11"/>
+  <path fill="#fff" d="M30 28h11v34h15v11H30V28Zm30 0h11v34h15v11H60V28Z"/>
 </svg>
 "@
     [IO.File]::WriteAllText($Path, $svg.Trim(), [Text.UTF8Encoding]::new($false))

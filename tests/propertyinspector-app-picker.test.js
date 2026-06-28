@@ -108,7 +108,7 @@ assert.strictEqual(merged[0].path, "C:\\Tools\\App.exe");
 const shortcutOnlyMerged = vm.runInContext(
   `mergeAppCatalog(
     ${JSON.stringify([
-      { name: "App One", path: "C:\\Desktop\\App One.lnk" },
+      { name: "App One", path: "C:\\Desktop\\App One.lnk", resolving: true },
       { name: "App Two", path: "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\App Two.lnk" },
     ])},
     ${JSON.stringify([
@@ -121,6 +121,7 @@ const shortcutOnlyMerged = vm.runInContext(
 
 assert.strictEqual(shortcutOnlyMerged.length, 1);
 assert.strictEqual(shortcutOnlyMerged[0].path, "C:\\Tools\\App.exe");
+assert.strictEqual(shortcutOnlyMerged[0].resolving, false);
 
 messages.length = 0;
 sandbox.selectedApp = {
@@ -170,8 +171,8 @@ vm.runInContext(
   `
   appCatalog = ${JSON.stringify(apps)};
   appCatalogLoaded = true;
-  appCatalogFullyLoaded = true;
-  appCatalogLoading = false;
+  appCatalogFullyLoaded = false;
+  appCatalogLoading = true;
   requestedAppIcons = new Set();
   appIconRequestInFlight = false;
   requestNextAppIconBatch();
@@ -203,6 +204,20 @@ sandbox.iconResponse = {
 };
 
 vm.runInContext("handleMessage(iconResponse)", sandbox);
+
+assert.strictEqual(messages.length, 1);
+
+sandbox.iconDoneResponse = {
+  data: JSON.stringify({
+    event: "sendToPropertyInspector",
+    payload: {
+      event: "appIconsLoaded",
+      done: true,
+    },
+  }),
+};
+
+vm.runInContext("handleMessage(iconDoneResponse)", sandbox);
 
 assert.strictEqual(messages.length, 2);
 assert.strictEqual(messages[1].payload.event, "loadAppIcons");

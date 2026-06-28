@@ -19,7 +19,7 @@ import (
 const longPressDuration = 500 * time.Millisecond
 const setImageTargetHardwareAndSoftware = 0
 const maxAppIconBatch = 80
-const appCandidateBatchSize = 50
+const appCandidateBatchSize = 8
 const appCatalogCacheDuration = time.Hour
 
 var (
@@ -296,11 +296,27 @@ func (rt *runtime) loadAppIcons(event streamDeckEvent, apps []launcher.AppEntry)
 	if len(apps) > maxAppIconBatch {
 		apps = apps[:maxAppIconBatch]
 	}
-	apps = rt.cachedOrLoadIcons(apps)
-	rt.mergeAppCatalog(apps, nil, false)
+	cached, missing := rt.cachedIconsOrMissing(apps)
+	if len(cached) > 0 {
+		rt.mergeAppCatalog(cached, nil, false)
+		rt.sendToPropertyInspector(event, propertyInspectorResponse{
+			Event: "appIconsLoaded",
+			Apps:  cached,
+		})
+	}
+
+	launcher.StreamAppIcons(missing, func(icon launcher.AppEntry) {
+		update := []launcher.AppEntry{icon}
+		rt.cacheAppIcons(update)
+		rt.mergeAppCatalog(update, nil, false)
+		rt.sendToPropertyInspector(event, propertyInspectorResponse{
+			Event: "appIconsLoaded",
+			Apps:  update,
+		})
+	})
 	rt.sendToPropertyInspector(event, propertyInspectorResponse{
 		Event: "appIconsLoaded",
-		Apps:  apps,
+		Done:  true,
 	})
 }
 
@@ -322,15 +338,18 @@ func (rt *runtime) catalogSnapshot() ([]launcher.AppEntry, error, bool, bool) {
 }
 
 func (rt *runtime) buildAppCatalog(event streamDeckEvent) {
-	launcher.StreamAppCandidates(appCandidateBatchSize, func(batch []launcher.AppEntry) {
+	apps := launcher.StreamAppCandidates(appCandidateBatchSize, func(batch []launcher.AppEntry) {
 		rt.updateAppCatalog(event, "appsListed", batch, nil, false, false)
 	})
-	rt.updateAppCatalog(event, "appsListed", nil, nil, false, true)
-	rt.updateAppCatalog(event, "appsUpdated", nil, nil, true, true)
+	apps = rt.replaceAppCatalog(apps, nil)
+	rt.sendAppCatalog(event, "appsUpdated", apps, nil, true)
 }
 
 func (rt *runtime) updateAppCatalog(event streamDeckEvent, responseEvent string, updates []launcher.AppEntry, err error, catalogDone bool, responseDone bool) {
 	apps := rt.mergeAppCatalog(updates, err, catalogDone)
+	if responseEvent == "appsListed" && len(updates) > 0 {
+		apps = updates
+	}
 	rt.sendAppCatalog(event, responseEvent, apps, err, responseDone)
 }
 
@@ -347,6 +366,20 @@ func (rt *runtime) mergeAppCatalog(updates []launcher.AppEntry, err error, catal
 		rt.appCatalogBusy = false
 		rt.appCatalogTime = time.Now()
 	}
+	return rt.hydratedAppCatalogLocked()
+}
+
+func (rt *runtime) replaceAppCatalog(apps []launcher.AppEntry, err error) []launcher.AppEntry {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+
+	rt.appCatalog = launcher.MergeAppEntries(nil, apps)
+	if err != nil {
+		rt.appCatalogErr = err
+	}
+	rt.appCatalogDone = true
+	rt.appCatalogBusy = false
+	rt.appCatalogTime = time.Now()
 	return rt.hydratedAppCatalogLocked()
 }
 
@@ -371,31 +404,36 @@ func (rt *runtime) hydratedAppCatalogLocked() []launcher.AppEntry {
 	return apps
 }
 
-func (rt *runtime) cachedOrLoadIcons(apps []launcher.AppEntry) []launcher.AppEntry {
+func (rt *runtime) cachedIconsOrMissing(apps []launcher.AppEntry) ([]launcher.AppEntry, []launcher.AppEntry) {
+	var cached []launcher.AppEntry
 	var missing []launcher.AppEntry
-	out := make([]launcher.AppEntry, 0, len(apps))
 
 	rt.mu.Lock()
+	defer rt.mu.Unlock()
 	for _, app := range apps {
 		key := iconCacheKey(app)
-		if cached, ok := rt.iconCache[key]; ok {
-			out = append(out, cached)
+		if hit, ok := rt.iconCache[key]; ok {
+			cached = append(cached, hit)
 			continue
 		}
 		missing = append(missing, app)
 	}
-	rt.mu.Unlock()
+	return cached, missing
+}
 
-	loaded := launcher.LoadAppIcons(missing)
+func (rt *runtime) cacheAppIcons(apps []launcher.AppEntry) {
 	rt.mu.Lock()
-	for _, app := range loaded {
+	defer rt.mu.Unlock()
+	if rt.iconCache == nil {
+		rt.iconCache = make(map[string]launcher.AppEntry)
+	}
+	for _, app := range apps {
+		if app.IconImage == "" {
+			continue
+		}
 		key := iconCacheKey(app)
 		rt.iconCache[key] = app
 	}
-	rt.mu.Unlock()
-
-	out = append(out, loaded...)
-	return out
 }
 
 func iconCacheKey(app launcher.AppEntry) string {

@@ -66,6 +66,14 @@ func ResolveShortcuts(paths []string) (map[string]Shortcut, error) {
 	if len(paths) == 0 {
 		return results, nil
 	}
+	if len(paths) == 1 {
+		shortcut, err := ResolveShortcut(paths[0])
+		if err != nil {
+			return nil, err
+		}
+		results[strings.ToLower(filepath.Clean(paths[0]))] = shortcut
+		return results, nil
+	}
 
 	err := resolveShortcutsInto(paths, results)
 	if len(results) > 0 {

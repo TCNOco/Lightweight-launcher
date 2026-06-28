@@ -258,7 +258,7 @@ function handleMessage(event) {
       renderAppListMessage(`Error: ${payload.error}`);
       return;
     }
-    appCatalog = mergeAppCatalog(appCatalog, Array.isArray(payload.apps) ? payload.apps : []);
+    appCatalog = mergeAppCatalog([], Array.isArray(payload.apps) ? payload.apps : []);
     appCatalogFullyLoaded = true;
     appCatalogLoaded = true;
     renderAppList();
@@ -266,11 +266,13 @@ function handleMessage(event) {
   }
 
   if (payload.event === "appIconsLoaded") {
-    appIconRequestInFlight = false;
     updateAppIcons(Array.isArray(payload.apps) ? payload.apps : []);
+    if (payload.done) {
+      appIconRequestInFlight = false;
+    }
     if (!elements.appPicker().hidden) {
       renderAppList();
-    } else {
+    } else if (payload.done) {
       requestNextAppIconBatch();
     }
     return;
@@ -350,7 +352,8 @@ function renderAppItem(app) {
   button.type = "button";
   button.className = "app-item";
   button.setAttribute("role", "option");
-  button.title = app.targetPath || app.path || app.name || "";
+  button.disabled = !!app.resolving;
+  button.title = app.resolving ? "Resolving shortcut..." : app.targetPath || app.path || app.name || "";
   button.addEventListener("click", () => selectCatalogApp(app));
 
   const icon = document.createElement(app.iconImage ? "img" : "span");
@@ -371,7 +374,7 @@ function renderAppItem(app) {
 
   const path = document.createElement("span");
   path.className = "app-item-path";
-  path.textContent = app.targetPath || app.path || "";
+  path.textContent = app.resolving ? "Resolving..." : app.targetPath || app.path || "";
 
   text.appendChild(name);
   text.appendChild(path);
@@ -381,7 +384,7 @@ function renderAppItem(app) {
 }
 
 function selectCatalogApp(app) {
-  if (!app || !app.path) {
+  if (!app || !app.path || app.resolving) {
     return;
   }
 
@@ -541,6 +544,7 @@ function mergeAppEntry(base, update) {
     arguments: keepShortcutPath && base.arguments ? base.arguments : update.arguments || base.arguments || "",
     source: keepShortcutPath && base.source ? base.source : update.source || base.source || "",
     iconImage: update.iconImage || base.iconImage || "",
+    resolving: !!update.resolving && !update.targetPath,
   };
 }
 
@@ -603,12 +607,15 @@ function appPathKey(path) {
 }
 
 function requestNextAppIconBatch() {
-  if (!appCatalogLoaded || !appCatalogFullyLoaded || appCatalogLoading || appIconRequestInFlight) {
+  if (!appCatalogLoaded || appIconRequestInFlight) {
     return;
   }
 
   const apps = [];
   for (const app of appCatalog) {
+    if (app.resolving) {
+      continue;
+    }
     const key = appIconRequestKey(app);
     if (!key || app.iconImage || !app.iconSource || requestedAppIcons.has(key)) {
       continue;

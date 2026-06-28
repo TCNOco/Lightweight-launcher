@@ -254,6 +254,16 @@ body {
   outline: none;
 }
 
+.app-item:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.app-item:disabled:hover {
+  border-color: transparent;
+  background: transparent;
+}
+
 .app-item-icon {
   width: 32px;
   height: 32px;

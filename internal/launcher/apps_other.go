@@ -15,6 +15,7 @@ type AppEntry struct {
 	IconIndex  int    `json:"iconIndex,omitempty"`
 	Source     string `json:"source,omitempty"`
 	Shortcut   string `json:"shortcut,omitempty"`
+	Resolving  bool   `json:"resolving,omitempty"`
 }
 
 func ListInstalledApps() ([]AppEntry, error) {
@@ -22,6 +23,10 @@ func ListInstalledApps() ([]AppEntry, error) {
 }
 
 func LoadAppIcons(apps []AppEntry) []AppEntry {
+	return nil
+}
+
+func StreamAppIcons(_ []AppEntry, _ func(AppEntry)) []AppEntry {
 	return nil
 }
 

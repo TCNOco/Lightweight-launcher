@@ -115,6 +115,76 @@ func TestListInstalledAppsResolvesShortcutsToExecutableEntries(t *testing.T) {
 	}
 }
 
+func TestStreamAppCandidatesEmitsShortcutPlaceholderBeforeResolvedEntry(t *testing.T) {
+	dir := t.TempDir()
+	appData := filepath.Join(dir, "appdata")
+	userProfile := filepath.Join(dir, "profile")
+	public := filepath.Join(dir, "public")
+	programData := filepath.Join(dir, "programdata")
+
+	t.Setenv("APPDATA", appData)
+	t.Setenv("PROGRAMDATA", programData)
+	t.Setenv("USERPROFILE", userProfile)
+	t.Setenv("PUBLIC", public)
+	t.Setenv("OneDrive", "")
+	t.Setenv("OneDriveConsumer", "")
+	t.Setenv("OneDriveCommercial", "")
+
+	target := filepath.Join(dir, "Tools", "App.exe")
+	startMenu := filepath.Join(appData, "Microsoft", "Windows", "Start Menu", "Programs")
+	workDir := filepath.Join(dir, "Work")
+	writeTestFile(t, target, "")
+	if err := os.MkdirAll(startMenu, 0o755); err != nil {
+		t.Fatalf("make start menu dir: %v", err)
+	}
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatalf("make working dir: %v", err)
+	}
+	shortcutPath := filepath.Join(startMenu, "App.lnk")
+	if err := createShortcut(shortcutPath, target, "--from-shortcut", workDir); err != nil {
+		t.Fatalf("create shortcut: %v", err)
+	}
+
+	var batches [][]AppEntry
+	apps := StreamAppCandidates(1, func(batch []AppEntry) {
+		batches = append(batches, append([]AppEntry(nil), batch...))
+	})
+	if len(batches) < 2 {
+		t.Fatalf("batch count = %d, want placeholder and resolved batches: %#v", len(batches), batches)
+	}
+	if len(batches[0]) != 1 || !batches[0][0].Resolving {
+		t.Fatalf("first batch should be a resolving placeholder: %#v", batches[0])
+	}
+	if batches[0][0].Path != filepath.Clean(shortcutPath) {
+		t.Fatalf("placeholder path = %q, want shortcut path", batches[0][0].Path)
+	}
+
+	var resolved AppEntry
+	for _, batch := range batches[1:] {
+		for _, app := range batch {
+			if filepath.Clean(app.Path) == filepath.Clean(target) {
+				resolved = app
+			}
+		}
+	}
+	if resolved.Path == "" {
+		t.Fatalf("resolved target was not streamed: %#v", batches)
+	}
+	if resolved.Resolving {
+		t.Fatalf("resolved entry is still marked resolving: %#v", resolved)
+	}
+	if resolved.Arguments != "--from-shortcut" {
+		t.Fatalf("resolved arguments = %q", resolved.Arguments)
+	}
+
+	if len(apps) != 1 {
+		t.Fatalf("final app count = %d, want 1: %#v", len(apps), apps)
+	}
+	if apps[0].Path != filepath.Clean(target) || apps[0].Resolving {
+		t.Fatalf("final app should be resolved executable: %#v", apps[0])
+	}
+}
+
 func TestAppEntryFromPathRejectsUnsupportedFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "readme.txt")
 	if err := os.WriteFile(path, []byte("not an app"), 0o644); err != nil {

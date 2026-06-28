@@ -9,6 +9,8 @@ import (
 	"strings"
 )
 
+const shortcutAppStreamBatchSize = 8
+
 type AppEntry struct {
 	Name       string `json:"name"`
 	Path       string `json:"path"`
@@ -20,6 +22,7 @@ type AppEntry struct {
 	IconIndex  int    `json:"iconIndex,omitempty"`
 	Source     string `json:"source,omitempty"`
 	Shortcut   string `json:"shortcut,omitempty"`
+	Resolving  bool   `json:"resolving,omitempty"`
 }
 
 type appCandidate struct {
@@ -42,6 +45,10 @@ func StreamAppCandidates(batchSize int, emit func([]AppEntry)) []AppEntry {
 }
 
 func collectAppCandidates(batchSize int, emit func([]AppEntry)) []AppEntry {
+	if emit != nil && batchSize > 0 {
+		return streamAppCandidates(batchSize, emit)
+	}
+
 	candidates := make([]appCandidate, 0)
 	for _, root := range appCatalogRoots() {
 		walkAppRoot(root.Path, root.Source, root.Recursive, func(candidate appCandidate) {
@@ -51,6 +58,86 @@ func collectAppCandidates(batchSize int, emit func([]AppEntry)) []AppEntry {
 
 	entries := appEntriesFromCandidates(candidates)
 	emitAppEntryBatches(entries, batchSize, emit)
+	return entries
+}
+
+func streamAppCandidates(batchSize int, emit func([]AppEntry)) []AppEntry {
+	entriesByTarget := map[string]AppEntry{}
+	quickBatch := make([]AppEntry, 0, batchSize)
+	shortcutBatch := make([]appCandidate, 0, shortcutAppStreamBatchSize)
+
+	flushQuick := func() {
+		if len(quickBatch) == 0 {
+			return
+		}
+		emit(append([]AppEntry(nil), quickBatch...))
+		quickBatch = quickBatch[:0]
+	}
+	addEntry := func(entry AppEntry) {
+		key := appFileKey(entry.Path)
+		if key == "" {
+			return
+		}
+		if existing, exists := entriesByTarget[key]; exists && appEntryPriority(existing) >= appEntryPriority(entry) {
+			return
+		}
+		entriesByTarget[key] = entry
+	}
+	emitEntry := func(entry AppEntry) {
+		if entry.Path == "" {
+			return
+		}
+		quickBatch = append(quickBatch, entry)
+		if len(quickBatch) >= batchSize {
+			flushQuick()
+		}
+	}
+	flushShortcuts := func() {
+		if len(shortcutBatch) == 0 {
+			return
+		}
+		shortcuts := resolveShortcutCandidates(shortcutBatch)
+		for _, candidate := range shortcutBatch {
+			entry, ok := appEntryFromCandidate(candidate, shortcuts)
+			if !ok {
+				continue
+			}
+			addEntry(entry)
+			emitEntry(entry)
+		}
+		shortcutBatch = shortcutBatch[:0]
+	}
+
+	for _, root := range appCatalogRoots() {
+		walkAppRoot(root.Path, root.Source, root.Recursive, func(candidate appCandidate) {
+			if entry, ok := quickAppEntryFromPath(candidate.Path, candidate.Source); ok {
+				emitEntry(entry)
+			}
+
+			if strings.EqualFold(filepath.Ext(candidate.Path), ".lnk") {
+				shortcutBatch = append(shortcutBatch, candidate)
+				if len(shortcutBatch) >= shortcutAppStreamBatchSize {
+					flushShortcuts()
+				}
+				return
+			}
+
+			entry, ok := appEntryFromCandidate(candidate, nil)
+			if ok {
+				addEntry(entry)
+			}
+		})
+		flushShortcuts()
+		flushQuick()
+	}
+	flushShortcuts()
+	flushQuick()
+
+	entries := make([]AppEntry, 0, len(entriesByTarget))
+	for _, entry := range entriesByTarget {
+		entries = append(entries, entry)
+	}
+	sortAppEntries(entries)
 	return entries
 }
 
@@ -233,6 +320,9 @@ func quickAppEntryFromPath(path, source string) (AppEntry, bool) {
 	if ext == ".exe" {
 		entry.TargetPath = entry.Path
 		entry.IconSource = entry.Path
+	} else if ext == ".lnk" {
+		entry.Shortcut = entry.Path
+		entry.Resolving = true
 	}
 	return entry, entry.Path != ""
 }
@@ -334,22 +424,43 @@ func ResolveAppShortcuts(apps []AppEntry) []AppEntry {
 func LoadAppIcons(apps []AppEntry) []AppEntry {
 	out := make([]AppEntry, 0, len(apps))
 	for _, app := range apps {
-		iconSource := normalizePath(app.IconSource)
-		if iconSource == "" {
-			continue
+		if icon, ok := loadAppIcon(app); ok {
+			out = append(out, icon)
 		}
-		icon, err := ExtractAppListIconImage(iconSource, app.IconIndex)
-		if err != nil {
-			continue
-		}
-		out = append(out, AppEntry{
-			Path:       normalizePath(app.Path),
-			IconImage:  icon,
-			IconSource: iconSource,
-			IconIndex:  app.IconIndex,
-		})
 	}
 	return out
+}
+
+func StreamAppIcons(apps []AppEntry, emit func(AppEntry)) []AppEntry {
+	out := make([]AppEntry, 0, len(apps))
+	for _, app := range apps {
+		icon, ok := loadAppIcon(app)
+		if !ok {
+			continue
+		}
+		out = append(out, icon)
+		if emit != nil {
+			emit(icon)
+		}
+	}
+	return out
+}
+
+func loadAppIcon(app AppEntry) (AppEntry, bool) {
+	iconSource := normalizePath(app.IconSource)
+	if iconSource == "" {
+		return AppEntry{}, false
+	}
+	icon, err := ExtractAppListIconImage(iconSource, app.IconIndex)
+	if err != nil {
+		return AppEntry{}, false
+	}
+	return AppEntry{
+		Path:       normalizePath(app.Path),
+		IconImage:  icon,
+		IconSource: iconSource,
+		IconIndex:  app.IconIndex,
+	}, true
 }
 
 func resolveShortcutCandidates(candidates []appCandidate) map[string]Shortcut {
@@ -462,6 +573,7 @@ func normalizeCatalogEntry(entry AppEntry) AppEntry {
 			entry.Shortcut = normalizePath(entry.Path)
 		}
 		entry.Path = normalizePath(entry.TargetPath)
+		entry.Resolving = false
 	}
 	if entry.TargetPath == "" && strings.EqualFold(filepath.Ext(entry.Path), ".exe") {
 		entry.TargetPath = normalizePath(entry.Path)
@@ -584,6 +696,9 @@ func mergeAppEntry(base, update AppEntry) AppEntry {
 	}
 	if update.Shortcut != "" {
 		base.Shortcut = normalizePath(update.Shortcut)
+	}
+	if update.Resolving || update.TargetPath != "" {
+		base.Resolving = update.Resolving && update.TargetPath == ""
 	}
 	return base
 }

@@ -47,6 +47,7 @@ type sendToPluginPayload struct {
 
 type propertyInspectorResponse struct {
 	Event    string             `json:"event"`
+	Target   string             `json:"target,omitempty"`
 	Settings *launcher.Settings `json:"settings,omitempty"`
 	Error    string             `json:"error,omitempty"`
 }
@@ -168,7 +169,54 @@ func (rt *runtime) handleSendToPlugin(event streamDeckEvent) {
 			response.Settings = &resolved
 		}
 		rt.sendToPropertyInspector(event, response)
+	case "pickAppPath":
+		go rt.pickAppPath(event, payload.Settings)
+	case "pickStartIn":
+		go rt.pickStartIn(event, payload.Settings)
 	}
+}
+
+func (rt *runtime) pickAppPath(event streamDeckEvent, settings launcher.Settings) {
+	path, err := launcher.PickAppPath(settings.AppPath)
+	response := propertyInspectorResponse{Event: "pathPicked", Target: "appPath"}
+	if err != nil {
+		response.Error = err.Error()
+		rt.sendToPropertyInspector(event, response)
+		return
+	}
+	if path == "" {
+		rt.sendToPropertyInspector(event, propertyInspectorResponse{Event: "pathPickCanceled", Target: "appPath"})
+		return
+	}
+
+	settings.AppPath = path
+	settings.ResolvedPath = ""
+	resolved, err := launcher.ResolveSettings(settings)
+	if err != nil {
+		response.Error = err.Error()
+	} else {
+		response.Settings = &resolved
+	}
+	rt.sendToPropertyInspector(event, response)
+}
+
+func (rt *runtime) pickStartIn(event streamDeckEvent, settings launcher.Settings) {
+	path, err := launcher.PickFolder(settings.StartIn)
+	response := propertyInspectorResponse{Event: "pathPicked", Target: "startIn"}
+	if err != nil {
+		response.Error = err.Error()
+		rt.sendToPropertyInspector(event, response)
+		return
+	}
+	if path == "" {
+		rt.sendToPropertyInspector(event, propertyInspectorResponse{Event: "pathPickCanceled", Target: "startIn"})
+		return
+	}
+
+	settings.StartIn = path
+	settings.StartInEdited = true
+	response.Settings = &settings
+	rt.sendToPropertyInspector(event, response)
 }
 
 func (rt *runtime) launch(context string, settings launcher.Settings) {

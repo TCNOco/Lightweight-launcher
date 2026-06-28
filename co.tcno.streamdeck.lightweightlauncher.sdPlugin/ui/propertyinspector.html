@@ -9,27 +9,33 @@
   <body>
     <main class="panel">
       <label class="field">
-        <span>App path</span>
-        <input
-          id="appPath"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="C:\\Program Files\\..."
-        />
+        <span class="field-label">App path</span>
+        <span class="input-row">
+          <input
+            id="appPath"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="C:\Program Files\..."
+          />
+          <button id="browseAppPath" type="button" title="Browse for an app, shortcut, or script">...</button>
+        </span>
       </label>
       <label class="field">
-        <span>Start in</span>
-        <input
-          id="startIn"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="(optional) startup directory"
-        />
+        <span class="field-label">Start in</span>
+        <span class="input-row">
+          <input
+            id="startIn"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="C:\Program Files\App"
+          />
+          <button id="browseStartIn" type="button" title="Browse for a startup folder">...</button>
+        </span>
       </label>
       <label class="field">
-        <span>Arguments</span>
+        <span class="field-label">Arguments</span>
         <input
           id="arguments"
           type="text"

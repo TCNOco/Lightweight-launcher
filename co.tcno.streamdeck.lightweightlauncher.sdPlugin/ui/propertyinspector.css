@@ -26,7 +26,7 @@ body {
   gap: 6px;
 }
 
-.field span {
+.field-label {
   font-size: 12px;
   color: #9ea8b6;
 }
@@ -37,6 +37,26 @@ body {
   color: inherit;
   padding: 8px 10px;
   min-height: 34px;
+  min-width: 0;
+  width: 100%;
+}
+
+.input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  gap: 6px;
+}
+
+.input-row button {
+  min-height: 34px;
+  border: 1px solid #2d3643;
+  background: #252c35;
+  color: #e6edf5;
+  cursor: pointer;
+}
+
+.input-row button:hover {
+  background: #303946;
 }
 
 .switch {

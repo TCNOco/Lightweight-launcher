@@ -23,6 +23,8 @@ const elements = {
   appPath: () => document.getElementById("appPath"),
   startIn: () => document.getElementById("startIn"),
   args: () => document.getElementById("arguments"),
+  browseAppPath: () => document.getElementById("browseAppPath"),
+  browseStartIn: () => document.getElementById("browseStartIn"),
   runAsAdmin: () => document.getElementById("runAsAdmin"),
   killExisting: () => document.getElementById("killExisting"),
   startNoActivate: () => document.getElementById("startNoActivate"),
@@ -162,6 +164,7 @@ function handleMessage(event) {
   const payload = json.payload || {};
   if (payload.settings) {
     applySettings(payload.settings);
+    setSettings(payload.settings);
   }
 
   if (payload.event === "pathResolved" && payload.settings) {
@@ -169,9 +172,26 @@ function handleMessage(event) {
     return;
   }
 
+  if (payload.event === "pathPicked" && payload.settings) {
+    const pickedPath = payload.target === "startIn" ? payload.settings.startIn : payload.settings.appPath;
+    renderStatus(`Selected: ${pickedPath || "path ok"}`, "ok");
+    return;
+  }
+
   if (payload.event === "pathResolved" && payload.error) {
     const message = payload.error || "Unable to resolve path.";
     renderStatus(`Error: ${message}`, "error");
+    return;
+  }
+
+  if (payload.event === "pathPicked" && payload.error) {
+    const message = payload.error || "Unable to pick path.";
+    renderStatus(`Error: ${message}`, "error");
+    return;
+  }
+
+  if (payload.event === "pathPickCanceled") {
+    renderStatus("Selection canceled.");
     return;
   }
 
@@ -194,6 +214,22 @@ function bindInputs() {
     settings.resolvedPath = "";
     persistSettings();
     debounceResolve(elements.appPath().value.trim());
+  });
+
+  elements.browseAppPath().addEventListener("click", () => {
+    renderStatus("Opening file picker...");
+    sendToPlugin({
+      event: "pickAppPath",
+      settings: currentActionSettings(),
+    });
+  });
+
+  elements.browseStartIn().addEventListener("click", () => {
+    renderStatus("Opening folder picker...");
+    sendToPlugin({
+      event: "pickStartIn",
+      settings: currentActionSettings(),
+    });
   });
 
   elements.startIn().addEventListener("input", () => {

@@ -78,3 +78,37 @@ func TestSetImageMessageTargetsActionContext(t *testing.T) {
 		t.Fatalf("state = %d", parsed.Payload.State)
 	}
 }
+
+func TestResetAppPathSelectionClearsPathDerivedFields(t *testing.T) {
+	settings := resetAppPathSelection(launcher.Settings{
+		AppPath:             `C:\Users\tcno\AppData\Local\Discord\Update.exe`,
+		ResolvedPath:        `C:\Users\tcno\AppData\Local\Discord\Update.exe`,
+		ScriptPath:          `C:\Scripts\old.ahk`,
+		StartIn:             `C:\Users\tcno\AppData\Local\Discord`,
+		Arguments:           "--processStart Discord.exe",
+		StartInEdited:       true,
+		ArgumentsEdited:     true,
+		IconImage:           "data:image/png;base64,old",
+		IconSource:          `C:\Users\tcno\AppData\Local\Discord\app.ico`,
+		IconIndex:           2,
+		PreferredIconSource: `C:\Users\tcno\AppData\Local\Discord\app.ico`,
+		PreferredIconIndex:  2,
+	}, `C:\Users\tcno\Downloads\files\center.ahk`)
+
+	if settings.AppPath != `C:\Users\tcno\Downloads\files\center.ahk` {
+		t.Fatalf("app path = %q", settings.AppPath)
+	}
+	if settings.ResolvedPath != "" || settings.ScriptPath != "" {
+		t.Fatalf("resolved/script paths were not cleared: %#v", settings)
+	}
+	if settings.StartIn != "" || settings.Arguments != "" {
+		t.Fatalf("launch fields were not cleared: start in %q arguments %q", settings.StartIn, settings.Arguments)
+	}
+	if settings.StartInEdited || settings.ArgumentsEdited {
+		t.Fatalf("edited flags were not cleared: %#v", settings)
+	}
+	if settings.IconImage != "" || settings.IconSource != "" || settings.IconIndex != 0 ||
+		settings.PreferredIconSource != "" || settings.PreferredIconIndex != 0 {
+		t.Fatalf("icon fields were not cleared: %#v", settings)
+	}
+}

@@ -10,7 +10,7 @@
   "Description": "Launch and control a Windows executable from Stream Deck.",
   "Icon": "imgs/pluginIcon",
   "URL": "https://tcno.co",
-  "Version": "1.0.0.18",
+  "Version": "1.0.0.19",
   "SDKVersion": 2,
   "Software": {
     "MinimumVersion": "6.6"

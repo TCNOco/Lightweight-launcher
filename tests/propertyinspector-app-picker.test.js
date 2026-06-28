@@ -31,19 +31,23 @@ for (const id of [
   "appList",
   "appListEmpty",
 ]) {
+  const listeners = {};
   elements.set(id, {
     value: "",
     checked: false,
     hidden: id === "appPicker",
     textContent: "",
     innerHTML: "",
+    listeners,
     focus() {},
     appendChild() {},
     classList: {
       remove() {},
       add() {},
     },
-    addEventListener() {},
+    addEventListener(type, handler) {
+      listeners[type] = handler;
+    },
   });
 }
 
@@ -61,6 +65,7 @@ const sandbox = {
   WebSocket: {
     OPEN: 1,
   },
+  clearTimeout() {},
   window: {
     location: { search: "" },
     setTimeout() {},
@@ -82,6 +87,7 @@ vm.runInContext(
   `,
   sandbox
 );
+vm.runInContext("bindInputs()", sandbox);
 
 const merged = vm.runInContext(
   `mergeAppCatalog(
@@ -134,6 +140,19 @@ assert.strictEqual(messages[0].payload.preferredIconSource, sandbox.selectedApp.
 assert.strictEqual(messages[0].payload.iconSource, sandbox.selectedApp.iconSource);
 assert.strictEqual(messages[0].payload.startIn, sandbox.selectedApp.startIn);
 assert.strictEqual(messages[0].payload.arguments, sandbox.selectedApp.arguments);
+messages.length = 0;
+
+elements.get("appPath").value = "C:\\Users\\tcno\\Downloads\\files\\center.ahk";
+elements.get("appPath").listeners.input();
+
+assert.strictEqual(messages[0].event, "setSettings");
+assert.strictEqual(messages[0].payload.appPath, "C:\\Users\\tcno\\Downloads\\files\\center.ahk");
+assert.strictEqual(messages[0].payload.startIn, "");
+assert.strictEqual(messages[0].payload.arguments, "");
+assert.strictEqual(messages[0].payload.startInEdited, false);
+assert.strictEqual(messages[0].payload.argumentsEdited, false);
+assert.strictEqual(messages[0].payload.iconSource, "");
+assert.strictEqual(messages[0].payload.preferredIconSource, "");
 messages.length = 0;
 
 const apps = Array.from({ length: 35 }, (_, index) => {

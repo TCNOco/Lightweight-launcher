@@ -402,6 +402,20 @@ function selectCatalogApp(app) {
   sendResolvedPathRequest();
 }
 
+function resetAppPathSelectionFields() {
+  elements.startIn().value = "";
+  elements.args().value = "";
+  settings.resolvedPath = "";
+  settings.scriptPath = "";
+  settings.startInEdited = false;
+  settings.argumentsEdited = false;
+  settings.iconImage = "";
+  settings.iconSource = "";
+  settings.iconIndex = 0;
+  settings.preferredIconSource = "";
+  settings.preferredIconIndex = 0;
+}
+
 function updateAppIcons(apps) {
   appCatalog = mergeAppCatalog(appCatalog, apps);
 }
@@ -690,12 +704,7 @@ function isEditableTarget(target) {
 
 function bindInputs() {
   elements.appPath().addEventListener("input", () => {
-    settings.resolvedPath = "";
-    settings.iconImage = "";
-    settings.iconSource = "";
-    settings.iconIndex = 0;
-    settings.preferredIconSource = "";
-    settings.preferredIconIndex = 0;
+    resetAppPathSelectionFields();
     persistSettings();
     debounceResolve(elements.appPath().value.trim());
   });

@@ -230,13 +230,7 @@ func (rt *runtime) pickAppPath(event streamDeckEvent, settings launcher.Settings
 		return
 	}
 
-	settings.AppPath = path
-	settings.ResolvedPath = ""
-	settings.IconImage = ""
-	settings.IconSource = ""
-	settings.IconIndex = 0
-	settings.PreferredIconSource = ""
-	settings.PreferredIconIndex = 0
+	settings = resetAppPathSelection(settings, path)
 	resolved, err := launcher.ResolveSettings(settings)
 	if err != nil {
 		response.Error = err.Error()
@@ -245,6 +239,22 @@ func (rt *runtime) pickAppPath(event streamDeckEvent, settings launcher.Settings
 		rt.applyActionImage(actionContext, resolved)
 	}
 	rt.sendToPropertyInspector(event, response)
+}
+
+func resetAppPathSelection(settings launcher.Settings, path string) launcher.Settings {
+	settings.AppPath = path
+	settings.ResolvedPath = ""
+	settings.ScriptPath = ""
+	settings.StartIn = ""
+	settings.Arguments = ""
+	settings.StartInEdited = false
+	settings.ArgumentsEdited = false
+	settings.IconImage = ""
+	settings.IconSource = ""
+	settings.IconIndex = 0
+	settings.PreferredIconSource = ""
+	settings.PreferredIconIndex = 0
+	return settings
 }
 
 func (rt *runtime) pickStartIn(event streamDeckEvent, settings launcher.Settings) {

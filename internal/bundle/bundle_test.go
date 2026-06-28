@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"image"
 	_ "image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -192,6 +193,7 @@ func assertSVGSize(t *testing.T, root, manifestPath string, wantWidth, wantHeigh
 	if !strings.Contains(text, "<path") {
 		t.Fatalf("%s should contain a path for the LL mark", path)
 	}
+	assertSVGLogoGeometry(t, path, text)
 	width, ok := svgAttributeInt(text, "width")
 	if !ok {
 		t.Fatalf("%s missing width", path)
@@ -203,6 +205,80 @@ func assertSVGSize(t *testing.T, root, manifestPath string, wantWidth, wantHeigh
 	if width != wantWidth || height != wantHeight {
 		t.Fatalf("%s size = %dx%d, want %dx%d", path, width, height, wantWidth, wantHeight)
 	}
+}
+
+func assertSVGLogoGeometry(t *testing.T, path, text string) {
+	t.Helper()
+	if !strings.Contains(text, `r="34"`) {
+		t.Fatalf("%s should use the same circle radius as the generated PNG mark", path)
+	}
+	if strings.Contains(text, "M30 28") {
+		t.Fatalf("%s still contains the old oversized LL path", path)
+	}
+	pathData, ok := svgPathData(text)
+	if !ok {
+		t.Fatalf("%s missing LL path data", path)
+	}
+	values := svgPathNumbers(pathData)
+	if len(values) < 4 || len(values)%2 != 0 {
+		t.Fatalf("%s has invalid LL path coordinates: %q", path, pathData)
+	}
+
+	minX, maxX := values[0], values[0]
+	minY, maxY := values[1], values[1]
+	for i := 0; i < len(values); i += 2 {
+		x, y := values[i], values[i+1]
+		minX = math.Min(minX, x)
+		maxX = math.Max(maxX, x)
+		minY = math.Min(minY, y)
+		maxY = math.Max(maxY, y)
+	}
+	centerX := (minX + maxX) / 2
+	centerY := (minY + maxY) / 2
+	if math.Abs(centerX-50) > 1.5 || math.Abs(centerY-50) > 1.5 {
+		t.Fatalf("%s LL path center = %.2f,%.2f, want near 50,50", path, centerX, centerY)
+	}
+	if width := maxX - minX; width < 30 || width > 36 {
+		t.Fatalf("%s LL path width = %.2f, want PNG-like glyph width", path, width)
+	}
+	if height := maxY - minY; height < 22 || height > 26 {
+		t.Fatalf("%s LL path height = %.2f, want PNG-like glyph height", path, height)
+	}
+}
+
+func svgPathData(text string) (string, bool) {
+	pathStart := strings.Index(text, "<path")
+	if pathStart < 0 {
+		return "", false
+	}
+	attrStart := strings.Index(text[pathStart:], `d="`)
+	if attrStart < 0 {
+		return "", false
+	}
+	attrStart = pathStart + attrStart + len(`d="`)
+	attrEnd := strings.Index(text[attrStart:], `"`)
+	if attrEnd < 0 {
+		return "", false
+	}
+	return text[attrStart : attrStart+attrEnd], true
+}
+
+func svgPathNumbers(pathData string) []float64 {
+	fields := strings.FieldsFunc(pathData, func(r rune) bool {
+		return (r < '0' || r > '9') && r != '.' && r != '-'
+	})
+	values := make([]float64, 0, len(fields))
+	for _, field := range fields {
+		if field == "" || field == "-" || field == "." {
+			continue
+		}
+		value, err := strconv.ParseFloat(field, 64)
+		if err != nil {
+			continue
+		}
+		values = append(values, value)
+	}
+	return values
 }
 
 func svgAttributeInt(text, name string) (int, bool) {

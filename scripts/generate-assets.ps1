@@ -16,6 +16,12 @@ $sysoPath = Join-Path $cmdDir "rsrc_windows_amd64.syso"
 New-Item -ItemType Directory -Force -Path $imgs, $cmdDir | Out-Null
 Add-Type -AssemblyName System.Drawing
 
+function Format-SvgNumber {
+    param([double]$Value)
+
+    return $Value.ToString("0.###", [Globalization.CultureInfo]::InvariantCulture)
+}
+
 function New-LauncherBitmap {
     param(
         [int]$Size,
@@ -72,6 +78,79 @@ function New-LauncherPng {
     }
 }
 
+function Convert-GraphicsPathToSvgPath {
+    param(
+        [Drawing.Drawing2D.GraphicsPath]$Path
+    )
+
+    $points = $Path.PathPoints
+    $types = $Path.PathTypes
+    $parts = New-Object Collections.Generic.List[string]
+    $index = 0
+
+    while ($index -lt $points.Length) {
+        $type = [int]$types[$index]
+        $kind = $type -band 0x07
+        $closed = ($type -band 0x80) -ne 0
+        $point = $points[$index]
+
+        switch ($kind) {
+            0 {
+                $parts.Add(("M{0} {1}" -f (Format-SvgNumber $point.X), (Format-SvgNumber $point.Y)))
+                $index++
+            }
+            1 {
+                $parts.Add(("L{0} {1}" -f (Format-SvgNumber $point.X), (Format-SvgNumber $point.Y)))
+                if ($closed) {
+                    $parts.Add("Z")
+                }
+                $index++
+            }
+            3 {
+                if ($index + 2 -ge $points.Length) {
+                    $index = $points.Length
+                    break
+                }
+                $p1 = $points[$index]
+                $p2 = $points[$index + 1]
+                $p3 = $points[$index + 2]
+                $parts.Add(("C{0} {1} {2} {3} {4} {5}" -f `
+                    (Format-SvgNumber $p1.X), (Format-SvgNumber $p1.Y), `
+                    (Format-SvgNumber $p2.X), (Format-SvgNumber $p2.Y), `
+                    (Format-SvgNumber $p3.X), (Format-SvgNumber $p3.Y)))
+                if (([int]$types[$index + 2] -band 0x80) -ne 0) {
+                    $parts.Add("Z")
+                }
+                $index += 3
+            }
+            default {
+                $index++
+            }
+        }
+    }
+
+    return [string]::Join(" ", $parts)
+}
+
+function New-LauncherTextSvgPath {
+    $fontSize = 34
+    $fontFamily = New-Object Drawing.FontFamily "Segoe UI"
+    $format = New-Object Drawing.StringFormat
+    $format.Alignment = [Drawing.StringAlignment]::Center
+    $format.LineAlignment = [Drawing.StringAlignment]::Center
+    $layout = New-Object Drawing.RectangleF 0, 0, 100, 100
+    $path = New-Object Drawing.Drawing2D.GraphicsPath
+
+    try {
+        $path.AddString("LL", $fontFamily, [int][Drawing.FontStyle]::Bold, $fontSize, $layout, $format)
+        return Convert-GraphicsPathToSvgPath -Path $path
+    } finally {
+        $path.Dispose()
+        $format.Dispose()
+        $fontFamily.Dispose()
+    }
+}
+
 function New-IconDibBytes {
     param(
         [Drawing.Bitmap]$Bitmap
@@ -125,10 +204,11 @@ function New-MonochromeSvg {
         [int]$Size
     )
 
+    $textPath = New-LauncherTextSvgPath
     $svg = @"
 <svg xmlns="http://www.w3.org/2000/svg" width="$Size" height="$Size" viewBox="0 0 100 100" fill="none">
-  <circle cx="50" cy="50" r="36" stroke="#fff" stroke-width="11"/>
-  <path fill="#fff" d="M30 28h11v34h15v11H30V28Zm30 0h11v34h15v11H60V28Z"/>
+  <circle cx="50" cy="50" r="34" stroke="#fff" stroke-width="11"/>
+  <path fill="#fff" d="$textPath"/>
 </svg>
 "@
     [IO.File]::WriteAllText($Path, $svg.Trim(), [Text.UTF8Encoding]::new($false))

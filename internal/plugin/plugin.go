@@ -107,14 +107,10 @@ func (rt *runtime) handleKeyDown(event streamDeckEvent) {
 		context := event.Context
 		state.timer = time.AfterFunc(longPressDuration, func() {
 			rt.mu.Lock()
-			press, ok := rt.presses[context]
-			if ok {
-				press.longHandled = true
-			}
+			state.longHandled = true
+			settings := state.settings
 			rt.mu.Unlock()
-			if ok {
-				rt.kill(context, press.settings)
-			}
+			rt.kill(context, settings)
 		})
 	}
 
@@ -127,23 +123,29 @@ func (rt *runtime) handleKeyDown(event streamDeckEvent) {
 }
 
 func (rt *runtime) handleKeyUp(event streamDeckEvent) {
-	rt.mu.Lock()
-	state := rt.presses[event.Context]
-	delete(rt.presses, event.Context)
-	rt.mu.Unlock()
-
-	if state == nil {
-		settings := settingsFromPayload(event.Payload)
-		rt.launch(event.Context, settings)
+	settings, shouldLaunch := rt.completePress(event.Context, settingsFromPayload(event.Payload))
+	if !shouldLaunch {
 		return
 	}
-	if state.timer != nil {
-		state.timer.Stop()
+	rt.launch(event.Context, settings)
+}
+
+func (rt *runtime) completePress(context string, fallback launcher.Settings) (launcher.Settings, bool) {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+
+	state := rt.presses[context]
+	delete(rt.presses, context)
+	if state == nil {
+		return fallback, true
+	}
+	if state.timer != nil && !state.timer.Stop() {
+		state.longHandled = true
 	}
 	if state.longHandled {
-		return
+		return state.settings, false
 	}
-	rt.launch(event.Context, state.settings)
+	return state.settings, true
 }
 
 func (rt *runtime) handleSendToPlugin(event streamDeckEvent) {

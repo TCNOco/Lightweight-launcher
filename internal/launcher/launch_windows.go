@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unicode/utf16"
 	"unsafe"
 )
 
@@ -16,6 +17,8 @@ const (
 )
 
 var shellExecuteW = syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW")
+var commandLineToArgvW = syscall.NewLazyDLL("shell32.dll").NewProc("CommandLineToArgvW")
+var localFree = syscall.NewLazyDLL("kernel32.dll").NewProc("LocalFree")
 
 func Launch(settings Settings) error {
 	target := settings.ResolvedPath
@@ -27,7 +30,10 @@ func Launch(settings Settings) error {
 		return fmt.Errorf("missing launch target")
 	}
 
-	file, params := launchCommand(target, settings.Arguments)
+	file, params, err := launchCommand(target, settings.Arguments)
+	if err != nil {
+		return err
+	}
 	dir := firstNonEmpty(settings.StartIn, filepath.Dir(target))
 	verb := "open"
 	if settings.RunAsAdmin {
@@ -41,14 +47,18 @@ func Launch(settings Settings) error {
 	return shellExecute(verb, file, params, dir, show)
 }
 
-func launchCommand(target, args string) (file string, params string) {
+func launchCommand(target, args string) (file string, params string, err error) {
 	switch strings.ToLower(filepath.Ext(target)) {
 	case ".ps1":
-		return "powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File " + quoteWindowsArg(target) + appendArgs(args)
+		parsedArgs, err := quoteWindowsArgs(args)
+		if err != nil {
+			return "", "", err
+		}
+		return "powershell.exe", "-NoProfile -ExecutionPolicy Bypass -File " + quoteWindowsArg(target) + appendArgs(parsedArgs), nil
 	case ".bat", ".cmd":
-		return "cmd.exe", "/c " + quoteWindowsArg(target) + appendArgs(args)
+		return target, args, nil
 	default:
-		return target, args
+		return target, args, nil
 	}
 }
 
@@ -83,8 +93,36 @@ func utf16PtrOrNil(value string) uintptr {
 }
 
 func quoteWindowsArg(value string) string {
-	escaped := strings.ReplaceAll(value, `"`, `\"`)
-	return `"` + escaped + `"`
+	if value == "" {
+		return `""`
+	}
+
+	var builder strings.Builder
+	builder.WriteByte('"')
+
+	backslashes := 0
+	for _, item := range value {
+		switch item {
+		case '\\':
+			backslashes++
+		case '"':
+			builder.WriteString(strings.Repeat(`\`, backslashes*2+1))
+			builder.WriteRune(item)
+			backslashes = 0
+		default:
+			if backslashes > 0 {
+				builder.WriteString(strings.Repeat(`\`, backslashes))
+				backslashes = 0
+			}
+			builder.WriteRune(item)
+		}
+	}
+
+	if backslashes > 0 {
+		builder.WriteString(strings.Repeat(`\`, backslashes*2))
+	}
+	builder.WriteByte('"')
+	return builder.String()
 }
 
 func appendArgs(args string) string {
@@ -92,4 +130,60 @@ func appendArgs(args string) string {
 		return ""
 	}
 	return " " + strings.TrimSpace(args)
+}
+
+func quoteWindowsArgs(commandLine string) (string, error) {
+	if strings.TrimSpace(commandLine) == "" {
+		return "", nil
+	}
+
+	args, err := splitWindowsCommandLine(commandLine)
+	if err != nil {
+		return "", err
+	}
+	quoted := make([]string, 0, len(args))
+	for _, arg := range args {
+		quoted = append(quoted, quoteWindowsArg(arg))
+	}
+	return strings.Join(quoted, " "), nil
+}
+
+func splitWindowsCommandLine(commandLine string) ([]string, error) {
+	ptr, err := syscall.UTF16PtrFromString(commandLine)
+	if err != nil {
+		return nil, err
+	}
+
+	var argc int32
+	argvPtr, _, callErr := commandLineToArgvW.Call(
+		uintptr(unsafe.Pointer(ptr)),
+		uintptr(unsafe.Pointer(&argc)),
+	)
+	if argvPtr == 0 {
+		return nil, fmt.Errorf("parse arguments: %w", callErr)
+	}
+	defer localFree.Call(argvPtr)
+
+	argv := unsafe.Slice((**uint16)(unsafe.Pointer(argvPtr)), int(argc))
+	args := make([]string, 0, len(argv))
+	for _, item := range argv {
+		args = append(args, utf16PtrToString(item))
+	}
+	return args, nil
+}
+
+func utf16PtrToString(ptr *uint16) string {
+	if ptr == nil {
+		return ""
+	}
+
+	var chars []uint16
+	for offset := uintptr(0); ; offset += unsafe.Sizeof(*ptr) {
+		item := *(*uint16)(unsafe.Pointer(uintptr(unsafe.Pointer(ptr)) + offset))
+		if item == 0 {
+			break
+		}
+		chars = append(chars, item)
+	}
+	return string(utf16.Decode(chars))
 }

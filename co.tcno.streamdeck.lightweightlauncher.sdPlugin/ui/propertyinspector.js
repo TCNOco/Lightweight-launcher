@@ -2,6 +2,7 @@ const ACTIONS = {
   process: "co.tcno.streamdeck.lightweightlauncher.process",
   uwp: "co.tcno.streamdeck.lightweightlauncher.uwp",
   steam: "co.tcno.streamdeck.lightweightlauncher.steam",
+  multi: "co.tcno.streamdeck.lightweightlauncher.multilaunch",
 };
 
 const DEFAULT_SETTINGS = {
@@ -30,6 +31,9 @@ const DEFAULT_SETTINGS = {
   uwpPackageFamilyName: "",
   steamAppId: "",
   steamInstallDir: "",
+  command: "",
+  commandShell: "cmd",
+  launchSteps: [],
 };
 
 const ACTION_CONFIG = {
@@ -57,6 +61,14 @@ const ACTION_CONFIG = {
     loading: "Loading Steam games...",
     selectedPrefix: "Selected Steam game",
   },
+  multi: {
+    label: "Launch schedule",
+    placeholder: "",
+    pickerLabel: "apps",
+    empty: "No apps found.",
+    loading: "Loading apps...",
+    selectedPrefix: "Selected",
+  },
 };
 
 const DEFAULT_LABEL = "";
@@ -70,6 +82,10 @@ let registerEvent = null;
 
 const elements = {
   appFieldLabel: () => document.getElementById("appFieldLabel"),
+  singlePanel: () => document.getElementById("singlePanel"),
+  multiPanel: () => document.getElementById("multiPanel"),
+  addLaunchStep: () => document.getElementById("addLaunchStep"),
+  launchSteps: () => document.getElementById("launchSteps"),
   appPath: () => document.getElementById("appPath"),
   startIn: () => document.getElementById("startIn"),
   args: () => document.getElementById("arguments"),
@@ -102,6 +118,9 @@ let appCatalogLoading = false;
 let appCatalogFullyLoaded = false;
 let requestedAppIcons = new Set();
 let appIconRequestInFlight = false;
+let appCatalogKind = "";
+let activeMultiStepId = "";
+let multiPickerStepId = "";
 
 function safeJsonParse(value) {
   if (value && typeof value === "object") {
@@ -122,15 +141,31 @@ function activeLaunchKind() {
   if (action === ACTIONS.steam) {
     return "steam";
   }
+  if (action === ACTIONS.multi) {
+    return "multi";
+  }
   return "process";
 }
 
-function actionConfig() {
-  return ACTION_CONFIG[activeLaunchKind()] || ACTION_CONFIG.process;
+function actionConfig(kind = activeLaunchKind()) {
+  return ACTION_CONFIG[kind] || ACTION_CONFIG.process;
 }
 
 function isProcessAction() {
   return activeLaunchKind() === "process";
+}
+
+function isMultiAction() {
+  return activeLaunchKind() === "multi";
+}
+
+function activePickerCatalogKind() {
+  if (isMultiAction() && multiPickerStepId) {
+    const step = findLaunchStep(multiPickerStepId);
+    return catalogKindForStep(step);
+  }
+  const kind = activeLaunchKind();
+  return kind === "multi" || kind === "command" ? "process" : kind;
 }
 
 function currentActionSettings() {
@@ -146,6 +181,28 @@ function currentActionSettings() {
     preferredIconSource: settings.preferredIconSource || "",
     preferredIconIndex: Number.isInteger(settings.preferredIconIndex) ? settings.preferredIconIndex : 0,
   };
+
+  if (kind === "multi") {
+    return {
+      ...base,
+      appPath: "",
+      resolvedPath: "",
+      scriptPath: "",
+      startIn: "",
+      arguments: "",
+      runAsAdmin: false,
+      killExisting: false,
+      startNoActivate: false,
+      startHidden: false,
+      longPressToExit: false,
+      startInEdited: false,
+      argumentsEdited: false,
+      displayName: settings.displayName || "",
+      command: "",
+      commandShell: "",
+      launchSteps: normalizedLaunchSteps(settings.launchSteps),
+    };
+  }
 
   if (kind === "process") {
     return {
@@ -163,6 +220,9 @@ function currentActionSettings() {
       startInEdited: !!settings.startInEdited,
       argumentsEdited: !!settings.argumentsEdited,
       displayName: settings.displayName || "",
+      command: "",
+      commandShell: "",
+      launchSteps: [],
     };
   }
 
@@ -184,6 +244,9 @@ function currentActionSettings() {
       displayName: settings.displayName || elements.appPath().value.trim(),
       uwpAppId: settings.uwpAppId || "",
       uwpPackageFamilyName: settings.uwpPackageFamilyName || packageFamilyFromUWPAppID(settings.uwpAppId),
+      command: "",
+      commandShell: "",
+      launchSteps: [],
     };
   }
 
@@ -204,6 +267,9 @@ function currentActionSettings() {
     displayName: settings.displayName || elements.appPath().value.trim(),
     steamAppId: settings.steamAppId || "",
     steamInstallDir: settings.steamInstallDir || "",
+    command: "",
+    commandShell: "",
+    launchSteps: [],
   };
 }
 
@@ -273,6 +339,10 @@ function sendResolvedPathRequest() {
     renderStatus("Choose a Steam game.", "error");
     return;
   }
+  if (kind === "multi" && payload.launchSteps.length === 0) {
+    renderStatus("Add at least one launch step.", "error");
+    return;
+  }
 
   renderStatus("Resolving path...");
   sendToPlugin({
@@ -286,6 +356,17 @@ function applyActionMode() {
   const kind = activeLaunchKind();
   const config = actionConfig();
   const process = kind === "process";
+  const multi = kind === "multi";
+
+  elements.singlePanel().hidden = multi;
+  elements.multiPanel().hidden = !multi;
+  if (!multi && appCatalogKind && appCatalogKind !== activePickerCatalogKind()) {
+    resetCatalogState();
+  }
+  if (multi) {
+    renderMultiSteps();
+    return;
+  }
 
   elements.appFieldLabel().textContent = config.label;
   elements.appPath().placeholder = config.placeholder;
@@ -307,6 +388,7 @@ function resetCatalogState() {
   appCatalogFullyLoaded = false;
   requestedAppIcons = new Set();
   appIconRequestInFlight = false;
+  appCatalogKind = "";
 }
 
 function applySettings(next) {
@@ -317,6 +399,7 @@ function applySettings(next) {
   };
 
   Object.assign(settings, merged);
+  settings.launchSteps = normalizedLaunchSteps(merged.launchSteps);
   applyActionMode();
 
   elements.appPath().value = isProcessAction() ? merged.appPath || "" : merged.displayName || "";
@@ -331,6 +414,9 @@ function applySettings(next) {
 
   if (!selectedLaunchValue()) {
     renderStatus(DEFAULT_LABEL);
+  }
+  if (isMultiAction()) {
+    renderMultiSteps();
   }
 }
 
@@ -347,6 +433,9 @@ function selectedLaunchValue() {
   }
   if (kind === "steam") {
     return settings.steamAppId;
+  }
+  if (kind === "multi") {
+    return normalizedLaunchSteps(settings.launchSteps).length > 0 ? "multi" : "";
   }
   return elements.appPath().value.trim();
 }
@@ -369,11 +458,16 @@ function handleMessage(event) {
   }
 
   const payload = json.payload || {};
-  if (payload.catalogKind && payload.catalogKind !== activeLaunchKind()) {
+  const expectedCatalogKind = appCatalogKind || activePickerCatalogKind();
+  if (payload.catalogKind && payload.catalogKind !== expectedCatalogKind) {
     return;
   }
 
-  if (payload.settings) {
+  if (payload.stepId && payload.settings) {
+    updateLaunchStepSettings(payload.stepId, payload.settings);
+    renderMultiSteps();
+    persistSettings();
+  } else if (payload.settings) {
     applySettings(payload.settings);
     setSettings(payload.settings);
   }
@@ -407,8 +501,8 @@ function handleMessage(event) {
   }
 
   if (payload.event === "appsListed") {
-    appCatalogLoading = false;
-    if (payload.error) {
+  appCatalogLoading = false;
+  if (payload.error) {
       renderAppListMessage(`Error: ${payload.error}`);
       return;
     }
@@ -462,7 +556,10 @@ function debounceResolve(value) {
   }, 300);
 }
 
-function openAppPicker() {
+function openAppPicker(stepId = "") {
+  multiPickerStepId = isMultiAction() ? stepId : "";
+  const catalogKind = activePickerCatalogKind();
+  ensureAppCatalogKind(catalogKind);
   elements.appPicker().hidden = false;
   elements.appSearch().value = "";
   renderAppList();
@@ -472,14 +569,14 @@ function openAppPicker() {
   if (!appCatalogLoading) {
     appCatalogLoading = true;
     if (!appCatalogLoaded) {
-      renderAppListMessage(actionConfig().loading);
+      renderAppListMessage(actionConfig(catalogKind).loading);
     } else {
       updateAppPickerStatus();
     }
     sendToPlugin({
       event: "listApps",
-      catalogKind: activeLaunchKind(),
-      settings: currentActionSettings(),
+      catalogKind,
+      settings: pickerSettings(),
     });
   }
 }
@@ -515,7 +612,7 @@ function renderAppList() {
 
   list.innerHTML = "";
   empty.hidden = filteredApps.length > 0 || appCatalogLoading;
-  empty.textContent = appCatalogLoaded ? actionConfig().empty : actionConfig().loading;
+  empty.textContent = appCatalogLoaded ? actionConfig(activePickerCatalogKind()).empty : actionConfig(activePickerCatalogKind()).loading;
 
   for (const app of filteredApps) {
     list.appendChild(renderAppItem(app));
@@ -534,7 +631,7 @@ function updateAppPickerStatus() {
 
   const appCount = appCatalog.length;
   const iconStats = appIconStats();
-  const label = actionConfig().pickerLabel;
+  const label = actionConfig(activePickerCatalogKind()).pickerLabel;
   let message = "";
   let state = "";
 
@@ -620,6 +717,11 @@ function selectCatalogApp(app) {
     return;
   }
 
+  if (isMultiAction() && multiPickerStepId) {
+    selectCatalogAppForStep(multiPickerStepId, app);
+    return;
+  }
+
   const kind = activeLaunchKind();
   closeAppPicker();
   resetSelectionDerivedFields();
@@ -654,6 +756,21 @@ function selectCatalogApp(app) {
   sendResolvedPathRequest();
 }
 
+function selectCatalogAppForStep(stepId, app) {
+  const step = findLaunchStep(stepId);
+  if (!step) {
+    return;
+  }
+  const kind = catalogKindForStep(step);
+  closeAppPicker();
+  const next = stepSettingsFromCatalogApp(kind, app);
+  updateLaunchStepSettings(stepId, next);
+  renderMultiSteps();
+  persistSettings();
+  sendResolvedPathRequest();
+  multiPickerStepId = "";
+}
+
 function resetAppPathSelectionFields() {
   resetSelectionDerivedFields();
   settings.launchKind = "process";
@@ -663,6 +780,9 @@ function resetAppPathSelectionFields() {
   settings.uwpPackageFamilyName = "";
   settings.steamAppId = "";
   settings.steamInstallDir = "";
+  settings.command = "";
+  settings.commandShell = "";
+  settings.launchSteps = [];
 }
 
 function resetSelectionDerivedFields() {
@@ -680,6 +800,478 @@ function resetSelectionDerivedFields() {
   settings.iconType = "";
   settings.preferredIconSource = "";
   settings.preferredIconIndex = 0;
+}
+
+function ensureAppCatalogKind(kind) {
+  kind = kind === "uwp" || kind === "steam" ? kind : "process";
+  if (appCatalogKind === kind) {
+    return;
+  }
+  resetCatalogState();
+  appCatalogKind = kind;
+}
+
+function pickerSettings() {
+  if (isMultiAction() && multiPickerStepId) {
+    const step = findLaunchStep(multiPickerStepId);
+    return step ? step.settings : defaultStepSettings("process");
+  }
+  return currentActionSettings();
+}
+
+function normalizedLaunchSteps(steps) {
+  if (!Array.isArray(steps)) {
+    return [];
+  }
+  return steps.map((step) => ({
+    id: step.id || createStepId(),
+    delayAfterMs: Math.max(0, Number.parseInt(step.delayAfterMs, 10) || 0),
+    settings: normalizedStepSettings(step.settings || {}),
+  }));
+}
+
+function normalizedStepSettings(stepSettings) {
+  const kind = normalizeStepKind(stepSettings.launchKind);
+  return {
+    ...DEFAULT_SETTINGS,
+    ...stepSettings,
+    launchKind: kind,
+    useAppIcon: stepSettings.useAppIcon !== false,
+    commandShell: stepSettings.commandShell === "powershell" ? "powershell" : "cmd",
+    launchSteps: [],
+  };
+}
+
+function defaultStepSettings(kind = "process") {
+  return normalizedStepSettings({
+    launchKind: normalizeStepKind(kind),
+    commandShell: "cmd",
+    useAppIcon: true,
+  });
+}
+
+function normalizeStepKind(kind) {
+  if (kind === "uwp" || kind === "steam" || kind === "command") {
+    return kind;
+  }
+  return "process";
+}
+
+function createStepId() {
+  return `step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function findLaunchStep(stepId) {
+  return normalizedLaunchSteps(settings.launchSteps).find((step) => step.id === stepId);
+}
+
+function updateLaunchStepSettings(stepId, nextSettings) {
+  settings.launchSteps = normalizedLaunchSteps(settings.launchSteps).map((step) =>
+    step.id === stepId ? { ...step, settings: normalizedStepSettings(nextSettings) } : step
+  );
+}
+
+function catalogKindForStep(step) {
+  const kind = normalizeStepKind(step?.settings?.launchKind);
+  return kind === "uwp" || kind === "steam" ? kind : "process";
+}
+
+function renderMultiSteps() {
+  const list = elements.launchSteps();
+  if (!list) {
+    return;
+  }
+  list.innerHTML = "";
+  const steps = normalizedLaunchSteps(settings.launchSteps);
+  settings.launchSteps = steps;
+  if (steps.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "app-empty";
+    empty.textContent = "No launch steps yet.";
+    list.appendChild(empty);
+    return;
+  }
+  steps.forEach((step, index) => list.appendChild(renderLaunchStep(step, index, steps.length)));
+}
+
+function renderLaunchStep(step, index, count) {
+  const card = document.createElement("section");
+  card.className = "launch-step";
+  card.dataset.stepId = step.id;
+
+  const header = document.createElement("div");
+  header.className = "step-header";
+  const type = document.createElement("select");
+  type.className = "step-type";
+  for (const [value, label] of [
+    ["process", "Process"],
+    ["uwp", "UWP"],
+    ["steam", "Steam"],
+    ["command", "Command"],
+  ]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    type.appendChild(option);
+  }
+  type.value = normalizeStepKind(step.settings.launchKind);
+  type.addEventListener("change", () => {
+    updateLaunchStepSettings(step.id, defaultStepSettings(type.value));
+    activeMultiStepId = step.id;
+    renderMultiSteps();
+    persistSettings();
+  });
+
+  const actions = document.createElement("div");
+  actions.className = "step-actions";
+  actions.appendChild(stepActionButton("^", "Move step up", () => moveLaunchStep(index, -1), index === 0));
+  actions.appendChild(stepActionButton("v", "Move step down", () => moveLaunchStep(index, 1), index === count - 1));
+  actions.appendChild(stepActionButton("+", "Duplicate step", () => duplicateLaunchStep(index), false));
+  actions.appendChild(stepActionButton("x", "Delete step", () => deleteLaunchStep(index), false));
+  header.appendChild(type);
+  header.appendChild(actions);
+  card.appendChild(header);
+
+  const grid = document.createElement("div");
+  grid.className = "step-grid";
+  if (normalizeStepKind(step.settings.launchKind) === "command") {
+    renderCommandStepFields(grid, step);
+  } else {
+    renderAppStepFields(grid, step);
+  }
+  renderDelayField(grid, step);
+  renderStepOptions(grid, step);
+  card.appendChild(grid);
+  return card;
+}
+
+function stepActionButton(text, title, onClick, disabled) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = text;
+  button.title = title;
+  button.disabled = disabled;
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function renderAppStepFields(grid, step) {
+  const kind = normalizeStepKind(step.settings.launchKind);
+  const row = stepRow(kind === "process" ? "App path" : kind === "uwp" ? "UWP app" : "Steam game");
+  const inputRow = document.createElement("div");
+  inputRow.className = kind === "process" ? "step-input-row" : "step-input-row no-file";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.readOnly = kind !== "process";
+  input.value = kind === "process" ? step.settings.appPath || "" : step.settings.displayName || "";
+  input.placeholder = kind === "process" ? "C:\\Program Files\\..." : "Choose an app";
+  input.addEventListener("input", () => {
+    if (kind !== "process") {
+      return;
+    }
+    const next = resetStepSelectionFields(step.settings, input.value.trim());
+    updateLaunchStepSettings(step.id, next);
+    persistSettings();
+    debounceStepResolve(step.id, input.value.trim());
+  });
+
+  const picker = document.createElement("button");
+  picker.type = "button";
+  picker.className = "step-picker-button";
+  picker.title = "Choose from detected apps";
+  picker.textContent = "+";
+  picker.addEventListener("click", () => openAppPicker(step.id));
+  inputRow.appendChild(input);
+  inputRow.appendChild(picker);
+
+  if (kind === "process") {
+    const browse = document.createElement("button");
+    browse.type = "button";
+    browse.className = "step-browse-button";
+    browse.title = "Browse for an app, shortcut, or script";
+    browse.textContent = "...";
+    browse.addEventListener("click", () => {
+      renderStatus("Opening file picker...");
+      sendToPlugin({ event: "pickAppPath", stepId: step.id, settings: step.settings });
+    });
+    inputRow.appendChild(browse);
+  }
+  row.appendChild(inputRow);
+  grid.appendChild(row);
+
+  if (kind === "process") {
+    renderStartInField(grid, step);
+    renderArgumentsField(grid, step);
+  }
+}
+
+function renderCommandStepFields(grid, step) {
+  const shellRow = stepRow("Shell");
+  const shell = document.createElement("select");
+  for (const [value, label] of [
+    ["cmd", "CMD"],
+    ["powershell", "PowerShell"],
+  ]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    shell.appendChild(option);
+  }
+  shell.value = step.settings.commandShell === "powershell" ? "powershell" : "cmd";
+  shell.addEventListener("change", () => {
+    updateStepSetting(step.id, "commandShell", shell.value);
+    persistSettings();
+    sendStepResolveRequest(step.id);
+  });
+  shellRow.appendChild(shell);
+  grid.appendChild(shellRow);
+
+  const commandRow = stepRow("Command");
+  const command = document.createElement("textarea");
+  command.value = step.settings.command || "";
+  command.spellcheck = false;
+  command.addEventListener("input", () => {
+    updateStepSetting(step.id, "command", command.value);
+    persistSettings();
+    debounceStepResolve(step.id, command.value);
+  });
+  commandRow.appendChild(command);
+  grid.appendChild(commandRow);
+  renderStartInField(grid, step);
+}
+
+function renderStartInField(grid, step) {
+  const row = stepRow("Start in");
+  const inputRow = document.createElement("div");
+  inputRow.className = "step-input-row no-file";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.value = step.settings.startIn || "";
+  input.placeholder = "C:\\Program Files\\App";
+  input.addEventListener("input", () => {
+    updateStepSetting(step.id, "startIn", input.value.trim());
+    updateStepSetting(step.id, "startInEdited", true);
+    persistSettings();
+  });
+  const browse = document.createElement("button");
+  browse.type = "button";
+  browse.className = "step-browse-button";
+  browse.title = "Browse for a startup folder";
+  browse.textContent = "...";
+  browse.addEventListener("click", () => {
+    renderStatus("Opening folder picker...");
+    sendToPlugin({ event: "pickStartIn", stepId: step.id, settings: step.settings });
+  });
+  inputRow.appendChild(input);
+  inputRow.appendChild(browse);
+  row.appendChild(inputRow);
+  grid.appendChild(row);
+}
+
+function renderArgumentsField(grid, step) {
+  const row = stepRow("Arguments");
+  const input = document.createElement("input");
+  input.type = "text";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.value = step.settings.arguments || "";
+  input.placeholder = "--example --flag";
+  input.addEventListener("input", () => {
+    updateStepSetting(step.id, "arguments", input.value.trim());
+    updateStepSetting(step.id, "argumentsEdited", true);
+    persistSettings();
+  });
+  row.appendChild(input);
+  grid.appendChild(row);
+}
+
+function renderDelayField(grid, step) {
+  const row = stepRow("Delay after");
+  const input = document.createElement("input");
+  input.type = "number";
+  input.min = "0";
+  input.step = "0.1";
+  input.value = String((step.delayAfterMs || 0) / 1000);
+  input.addEventListener("input", () => {
+    settings.launchSteps = normalizedLaunchSteps(settings.launchSteps).map((candidate) =>
+      candidate.id === step.id
+        ? { ...candidate, delayAfterMs: Math.max(0, Math.round((Number.parseFloat(input.value) || 0) * 1000)) }
+        : candidate
+    );
+    persistSettings();
+  });
+  row.appendChild(input);
+  grid.appendChild(row);
+}
+
+function renderStepOptions(grid, step) {
+  const kind = normalizeStepKind(step.settings.launchKind);
+  const options = document.createElement("div");
+  options.className = "step-options";
+  if (kind === "process") {
+    options.appendChild(stepSwitch("Run as admin", step.settings.runAsAdmin, () => toggleStepSetting(step.id, "runAsAdmin")));
+    options.appendChild(stepSwitch("Kill existing instances", step.settings.killExisting, () => toggleStepSetting(step.id, "killExisting")));
+    options.appendChild(stepSwitch("Start without tabbing in", step.settings.startNoActivate, () => toggleStepSetting(step.id, "startNoActivate")));
+    options.appendChild(stepSwitch("Start hidden", step.settings.startHidden, () => toggleStepSetting(step.id, "startHidden")));
+    options.appendChild(stepSwitch("Use app icon", step.settings.useAppIcon !== false, () => toggleStepSetting(step.id, "useAppIcon")));
+  } else if (kind === "command") {
+    options.appendChild(stepSwitch("Run as admin", step.settings.runAsAdmin, () => toggleStepSetting(step.id, "runAsAdmin")));
+    options.appendChild(stepSwitch("Start without tabbing in", step.settings.startNoActivate, () => toggleStepSetting(step.id, "startNoActivate")));
+    options.appendChild(stepSwitch("Start hidden", step.settings.startHidden, () => toggleStepSetting(step.id, "startHidden")));
+  } else {
+    options.appendChild(stepSwitch("Use app icon", step.settings.useAppIcon !== false, () => toggleStepSetting(step.id, "useAppIcon")));
+  }
+  grid.appendChild(options);
+}
+
+function stepRow(labelText) {
+  const row = document.createElement("label");
+  row.className = "step-row";
+  const label = document.createElement("span");
+  label.className = "step-row-label";
+  label.textContent = labelText;
+  row.appendChild(label);
+  return row;
+}
+
+function stepSwitch(labelText, checked, onChange) {
+  const label = document.createElement("label");
+  label.className = "switch";
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.checked = !!checked;
+  input.addEventListener("change", onChange);
+  const text = document.createElement("span");
+  text.textContent = labelText;
+  label.appendChild(input);
+  label.appendChild(text);
+  return label;
+}
+
+function updateStepSetting(stepId, key, value) {
+  settings.launchSteps = normalizedLaunchSteps(settings.launchSteps).map((step) =>
+    step.id === stepId ? { ...step, settings: { ...step.settings, [key]: value } } : step
+  );
+}
+
+function toggleStepSetting(stepId, key) {
+  const step = findLaunchStep(stepId);
+  if (!step) {
+    return;
+  }
+  updateStepSetting(stepId, key, !step.settings[key]);
+  persistSettings();
+  if (key === "useAppIcon") {
+    sendResolvedPathRequest();
+  }
+}
+
+function moveLaunchStep(index, direction) {
+  const steps = normalizedLaunchSteps(settings.launchSteps);
+  const nextIndex = index + direction;
+  if (nextIndex < 0 || nextIndex >= steps.length) {
+    return;
+  }
+  [steps[index], steps[nextIndex]] = [steps[nextIndex], steps[index]];
+  settings.launchSteps = steps;
+  renderMultiSteps();
+  persistSettings();
+  sendResolvedPathRequest();
+}
+
+function duplicateLaunchStep(index) {
+  const steps = normalizedLaunchSteps(settings.launchSteps);
+  const copy = JSON.parse(JSON.stringify(steps[index]));
+  copy.id = createStepId();
+  steps.splice(index + 1, 0, copy);
+  settings.launchSteps = steps;
+  renderMultiSteps();
+  persistSettings();
+  sendResolvedPathRequest();
+}
+
+function deleteLaunchStep(index) {
+  const steps = normalizedLaunchSteps(settings.launchSteps);
+  steps.splice(index, 1);
+  settings.launchSteps = steps;
+  renderMultiSteps();
+  persistSettings();
+  sendResolvedPathRequest();
+}
+
+function addLaunchStep() {
+  settings.launchSteps = normalizedLaunchSteps(settings.launchSteps);
+  const step = {
+    id: createStepId(),
+    delayAfterMs: 0,
+    settings: defaultStepSettings("process"),
+  };
+  settings.launchSteps.push(step);
+  activeMultiStepId = step.id;
+  renderMultiSteps();
+  persistSettings();
+}
+
+function resetStepSelectionFields(stepSettings, appPath) {
+  return {
+    ...defaultStepSettings("process"),
+    appPath,
+    useAppIcon: stepSettings.useAppIcon !== false,
+  };
+}
+
+function stepSettingsFromCatalogApp(kind, app) {
+  const next = defaultStepSettings(kind);
+  next.displayName = app.name || "";
+  next.appPath = app.path || "";
+  next.resolvedPath = app.targetPath || app.path || "";
+  next.startIn = app.startIn || "";
+  next.arguments = app.arguments || "";
+  next.iconImage = app.iconImage || "";
+  next.iconSource = app.iconSource || "";
+  next.iconIndex = Number.isInteger(app.iconIndex) ? app.iconIndex : 0;
+  next.iconType = app.iconType || "";
+  next.preferredIconSource = app.iconSource || "";
+  next.preferredIconIndex = Number.isInteger(app.iconIndex) ? app.iconIndex : 0;
+  if (kind === "uwp") {
+    next.uwpAppId = app.id || app.path || "";
+    next.uwpPackageFamilyName = packageFamilyFromUWPAppID(next.uwpAppId);
+  } else if (kind === "steam") {
+    next.steamAppId = app.id || steamAppIDFromPath(app.path);
+    next.steamInstallDir = app.installDir || "";
+    next.startIn = next.steamInstallDir;
+  }
+  return next;
+}
+
+function debounceStepResolve(stepId, value) {
+  clearTimeout(resolveTimer);
+  resolveTimer = window.setTimeout(() => {
+    const step = findLaunchStep(stepId);
+    if (!step) {
+      return;
+    }
+    const current = step.settings.command || step.settings.appPath || "";
+    if (value === current) {
+      sendStepResolveRequest(stepId);
+    }
+  }, 300);
+}
+
+function sendStepResolveRequest(stepId) {
+  const step = findLaunchStep(stepId);
+  if (!step) {
+    return;
+  }
+  sendToPlugin({
+    event: "resolvePath",
+    stepId,
+    settings: step.settings,
+  });
 }
 
 function updateAppIcons(apps) {
@@ -912,7 +1504,7 @@ function requestNextAppIconBatch() {
   appIconRequestInFlight = true;
   sendToPlugin({
     event: "loadAppIcons",
-    catalogKind: activeLaunchKind(),
+    catalogKind: appCatalogKind || activePickerCatalogKind(),
     apps,
   });
 }
@@ -1028,6 +1620,7 @@ function bindInputs() {
   });
 
   elements.browseApps().addEventListener("click", openAppPicker);
+  elements.addLaunchStep().addEventListener("click", addLaunchStep);
   elements.closeAppPicker().addEventListener("click", closeAppPicker);
   elements.appSearch().addEventListener("input", renderAppList);
   elements.appSearch().addEventListener("keydown", (event) => {

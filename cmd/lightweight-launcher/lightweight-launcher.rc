@@ -1,8 +1,8 @@
 1 ICON "lightweight-launcher.ico"
 
 1 VERSIONINFO
-FILEVERSION 1,0,0,27
-PRODUCTVERSION 1,0,0,27
+FILEVERSION 1,0,0,28
+PRODUCTVERSION 1,0,0,28
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x40004L
@@ -13,15 +13,15 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "Comments", "Launch and control Windows processes, UWP apps, and Steam games from Stream Deck.\0"
+            VALUE "Comments", "Launch and control Windows processes, UWP apps, Steam games, and launch schedules from Stream Deck.\0"
             VALUE "CompanyName", "TCNOco\0"
-            VALUE "FileDescription", "Launch and control Windows processes, UWP apps, and Steam games from Stream Deck.\0"
-            VALUE "FileVersion", "1.0.0.27\0"
+            VALUE "FileDescription", "Launch and control Windows processes, UWP apps, Steam games, and launch schedules from Stream Deck.\0"
+            VALUE "FileVersion", "1.0.0.28\0"
             VALUE "InternalName", "lightweight-launcher\0"
             VALUE "LegalCopyright", "Copyright (c) 2026 TCNOco\0"
             VALUE "OriginalFilename", "lightweight-launcher.exe\0"
             VALUE "ProductName", "Lightweight Launcher\0"
-            VALUE "ProductVersion", "1.0.0.27\0"
+            VALUE "ProductVersion", "1.0.0.28\0"
         END
     END
     BLOCK "VarFileInfo"

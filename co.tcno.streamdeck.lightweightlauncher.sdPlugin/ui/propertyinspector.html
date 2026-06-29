@@ -8,72 +8,82 @@
   </head>
   <body>
     <main class="panel">
-      <label id="appField" class="field">
-        <span id="appFieldLabel" class="field-label">App path</span>
-        <span class="input-row app-path-row">
+      <section id="singlePanel" class="single-panel">
+        <label id="appField" class="field">
+          <span id="appFieldLabel" class="field-label">App path</span>
+          <span class="input-row app-path-row">
+            <input
+              id="appPath"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="C:\Program Files\..."
+            />
+            <button id="browseApps" class="icon-button" type="button" title="Choose from detected apps">
+              <span class="windows-mark" aria-hidden="true">
+                <span></span><span></span><span></span><span></span>
+              </span>
+            </button>
+            <button id="browseAppPath" type="button" title="Browse for an app, shortcut, or script">...</button>
+          </span>
+        </label>
+        <label class="field" data-process-only>
+          <span class="field-label">Start in</span>
+          <span class="input-row">
+            <input
+              id="startIn"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="C:\Program Files\App"
+            />
+            <button id="browseStartIn" type="button" title="Browse for a startup folder">...</button>
+          </span>
+        </label>
+        <label class="field" data-process-only>
+          <span class="field-label">Arguments</span>
           <input
-            id="appPath"
+            id="arguments"
             type="text"
             autocomplete="off"
             spellcheck="false"
-            placeholder="C:\Program Files\..."
+            placeholder="--example --flag"
           />
-          <button id="browseApps" class="icon-button" type="button" title="Choose from detected apps">
-            <span class="windows-mark" aria-hidden="true">
-              <span></span><span></span><span></span><span></span>
-            </span>
-          </button>
-          <button id="browseAppPath" type="button" title="Browse for an app, shortcut, or script">...</button>
-        </span>
-      </label>
-      <label class="field" data-process-only>
-        <span class="field-label">Start in</span>
-        <span class="input-row">
-          <input
-            id="startIn"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="C:\Program Files\App"
-          />
-          <button id="browseStartIn" type="button" title="Browse for a startup folder">...</button>
-        </span>
-      </label>
-      <label class="field" data-process-only>
-        <span class="field-label">Arguments</span>
-        <input
-          id="arguments"
-          type="text"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="--example --flag"
-        />
-      </label>
+        </label>
 
-      <label class="switch" data-process-only>
-        <input id="runAsAdmin" type="checkbox" />
-        <span>Run as admin</span>
-      </label>
-      <label class="switch" data-process-only>
-        <input id="killExisting" type="checkbox" />
-        <span>Kill existing instances</span>
-      </label>
-      <label class="switch" data-process-only>
-        <input id="startNoActivate" type="checkbox" />
-        <span>Start without tabbing in</span>
-      </label>
-      <label class="switch" data-process-only>
-        <input id="startHidden" type="checkbox" />
-        <span>Start hidden</span>
-      </label>
-      <label class="switch">
-        <input id="useAppIcon" type="checkbox" />
-        <span>Use app icon</span>
-      </label>
-      <label class="switch" data-process-only>
-        <input id="longPressToExit" type="checkbox" />
-        <span>Long press to exit app</span>
-      </label>
+        <label class="switch" data-process-only>
+          <input id="runAsAdmin" type="checkbox" />
+          <span>Run as admin</span>
+        </label>
+        <label class="switch" data-process-only>
+          <input id="killExisting" type="checkbox" />
+          <span>Kill existing instances</span>
+        </label>
+        <label class="switch" data-process-only>
+          <input id="startNoActivate" type="checkbox" />
+          <span>Start without tabbing in</span>
+        </label>
+        <label class="switch" data-process-only>
+          <input id="startHidden" type="checkbox" />
+          <span>Start hidden</span>
+        </label>
+        <label class="switch">
+          <input id="useAppIcon" type="checkbox" />
+          <span>Use app icon</span>
+        </label>
+        <label class="switch" data-process-only>
+          <input id="longPressToExit" type="checkbox" />
+          <span>Long press to exit app</span>
+        </label>
+      </section>
+
+      <section id="multiPanel" class="multi-panel" hidden>
+        <div class="multi-toolbar">
+          <span>Launch schedule</span>
+          <button id="addLaunchStep" type="button" title="Add launch step">+</button>
+        </div>
+        <div id="launchSteps" class="launch-steps"></div>
+      </section>
 
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </main>

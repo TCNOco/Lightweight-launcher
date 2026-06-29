@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -91,6 +92,78 @@ func TestSetImageMessageTargetsActionContext(t *testing.T) {
 	}
 }
 
+func TestRunResolvedLaunchScheduleRunsInOrder(t *testing.T) {
+	var events []string
+	var sleeps []time.Duration
+	settings := launcher.Settings{
+		LaunchKind: launcher.LaunchKindMulti,
+		LaunchSteps: []launcher.LaunchStep{
+			{
+				DelayAfterMs: 25,
+				Settings: launcher.Settings{
+					DisplayName:  "First",
+					LaunchKind:   launcher.LaunchKindCommand,
+					KillExisting: true,
+				},
+			},
+			{
+				DelayAfterMs: 50,
+				Settings: launcher.Settings{
+					DisplayName: "Second",
+					LaunchKind:  launcher.LaunchKindProcess,
+				},
+			},
+		},
+	}
+
+	err := runResolvedLaunchSchedule(settings, scheduleOps{
+		kill: func(settings launcher.Settings) error {
+			events = append(events, "kill:"+settings.DisplayName)
+			return nil
+		},
+		launch: func(settings launcher.Settings) error {
+			events = append(events, "launch:"+settings.DisplayName)
+			return nil
+		},
+		sleep: func(delay time.Duration) {
+			sleeps = append(sleeps, delay)
+		},
+	})
+	if err != nil {
+		t.Fatalf("runResolvedLaunchSchedule returned error: %v", err)
+	}
+	wantEvents := []string{"kill:First", "launch:First", "launch:Second"}
+	if fmt.Sprint(events) != fmt.Sprint(wantEvents) {
+		t.Fatalf("events = %#v, want %#v", events, wantEvents)
+	}
+	if len(sleeps) != 1 || sleeps[0] != 25*time.Millisecond {
+		t.Fatalf("sleeps = %#v", sleeps)
+	}
+}
+
+func TestRunResolvedLaunchScheduleStopsOnLaunchError(t *testing.T) {
+	var events []string
+	err := runResolvedLaunchSchedule(launcher.Settings{
+		LaunchKind: launcher.LaunchKindMulti,
+		LaunchSteps: []launcher.LaunchStep{
+			{Settings: launcher.Settings{DisplayName: "First", LaunchKind: launcher.LaunchKindProcess}},
+			{Settings: launcher.Settings{DisplayName: "Second", LaunchKind: launcher.LaunchKindProcess}},
+		},
+	}, scheduleOps{
+		launch: func(settings launcher.Settings) error {
+			events = append(events, settings.DisplayName)
+			return fmt.Errorf("boom")
+		},
+		sleep: func(time.Duration) {},
+	})
+	if err == nil || err.Error() != "step 1 launch: boom" {
+		t.Fatalf("error = %v", err)
+	}
+	if fmt.Sprint(events) != fmt.Sprint([]string{"First"}) {
+		t.Fatalf("events = %#v", events)
+	}
+}
+
 func TestResetAppPathSelectionClearsPathDerivedFields(t *testing.T) {
 	settings := resetAppPathSelection(launcher.Settings{
 		LaunchKind:          launcher.LaunchKindSteam,
@@ -112,6 +185,11 @@ func TestResetAppPathSelectionClearsPathDerivedFields(t *testing.T) {
 		UWPPackageFamily:    "package",
 		SteamAppID:          "570",
 		SteamInstallDir:     `A:\SteamLibrary\steamapps\common\dota 2 beta`,
+		Command:             "echo old",
+		CommandShell:        launcher.CommandShellPowerShell,
+		LaunchSteps: []launcher.LaunchStep{
+			{ID: "old", Settings: launcher.Settings{LaunchKind: launcher.LaunchKindCommand, Command: "echo old"}},
+		},
 	}, `C:\Users\tcno\Downloads\files\center.ahk`)
 
 	if settings.LaunchKind != launcher.LaunchKindProcess || settings.DisplayName != "" {
@@ -135,6 +213,9 @@ func TestResetAppPathSelectionClearsPathDerivedFields(t *testing.T) {
 	}
 	if settings.UWPAppID != "" || settings.UWPPackageFamily != "" || settings.SteamAppID != "" || settings.SteamInstallDir != "" {
 		t.Fatalf("typed app fields were not cleared: %#v", settings)
+	}
+	if settings.Command != "" || settings.CommandShell != "" || len(settings.LaunchSteps) != 0 {
+		t.Fatalf("command or schedule fields were not cleared: %#v", settings)
 	}
 }
 

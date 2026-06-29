@@ -13,6 +13,10 @@ const elements = new Map();
 
 for (const id of [
   "appFieldLabel",
+  "singlePanel",
+  "multiPanel",
+  "addLaunchStep",
+  "launchSteps",
   "appPath",
   "startIn",
   "arguments",
@@ -69,6 +73,50 @@ for (const id of [
 
 const processOnlyNodes = Array.from({ length: 6 }, () => ({ hidden: false }));
 
+function createMockElement(tagName = "div") {
+  const listeners = {};
+  const classes = new Set();
+  return {
+    tagName: String(tagName).toUpperCase(),
+    value: "",
+    checked: false,
+    hidden: false,
+    disabled: false,
+    readOnly: false,
+    textContent: "",
+    innerHTML: "",
+    className: "",
+    dataset: {},
+    children: [],
+    style: {},
+    autocomplete: "",
+    spellcheck: true,
+    focus() {},
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+    setAttribute(name, value) {
+      this[name] = value;
+    },
+    addEventListener(type, handler) {
+      listeners[type] = handler;
+    },
+    listeners,
+    classList: {
+      remove(...names) {
+        names.forEach((name) => classes.delete(name));
+      },
+      add(name) {
+        classes.add(name);
+      },
+      contains(name) {
+        return classes.has(name);
+      },
+    },
+  };
+}
+
 const sandbox = {
   console,
   URLSearchParams,
@@ -91,6 +139,7 @@ const sandbox = {
   document: {
     getElementById: (id) => elements.get(id),
     querySelectorAll: (selector) => (selector === "[data-process-only]" ? processOnlyNodes : []),
+    createElement: createMockElement,
     addEventListener() {},
   },
 };
@@ -238,6 +287,65 @@ assert.strictEqual(messages[0].payload.arguments, "");
 assert.strictEqual(messages[0].payload.iconType, "image");
 assert.strictEqual(messages[0].payload.iconImage, sandbox.selectedSteam.iconImage);
 assert.strictEqual(messages[1].payload.catalogKind, "steam");
+messages.length = 0;
+
+vm.runInContext(
+  `
+  action = ACTIONS.multi;
+  applySettings({ launchSteps: [] });
+  addLaunchStep();
+  `,
+  sandbox
+);
+assert.strictEqual(messages[0].event, "setSettings");
+assert.strictEqual(messages[0].payload.launchKind, "multi");
+assert.strictEqual(messages[0].payload.launchSteps.length, 1);
+assert.strictEqual(messages[0].payload.launchSteps[0].settings.launchKind, "process");
+const multiStepId = messages[0].payload.launchSteps[0].id;
+messages.length = 0;
+
+sandbox.multiStepId = multiStepId;
+vm.runInContext(
+  `
+  updateLaunchStepSettings(multiStepId, defaultStepSettings("command"));
+  updateStepSetting(multiStepId, "commandShell", "powershell");
+  updateStepSetting(multiStepId, "command", "Write-Output hi");
+  updateStepSetting(multiStepId, "startHidden", true);
+  persistSettings();
+  `,
+  sandbox
+);
+assert.strictEqual(messages[0].payload.launchKind, "multi");
+assert.strictEqual(messages[0].payload.launchSteps[0].settings.launchKind, "command");
+assert.strictEqual(messages[0].payload.launchSteps[0].settings.commandShell, "powershell");
+assert.strictEqual(messages[0].payload.launchSteps[0].settings.command, "Write-Output hi");
+assert.strictEqual(messages[0].payload.launchSteps[0].settings.startHidden, true);
+messages.length = 0;
+
+vm.runInContext(
+  `
+  applySettings({ launchSteps: [{ id: "step-app", settings: { launchKind: "process", useAppIcon: true } }] });
+  multiPickerStepId = "step-app";
+  selectCatalogApp(selectedApp);
+  `,
+  sandbox
+);
+assert.strictEqual(messages[0].event, "setSettings");
+assert.strictEqual(messages[0].payload.launchSteps[0].settings.appPath, sandbox.selectedApp.path);
+assert.strictEqual(messages[0].payload.launchSteps[0].settings.arguments, sandbox.selectedApp.arguments);
+assert.strictEqual(messages[1].payload.event, "resolvePath");
+assert.strictEqual(messages[1].payload.settings.launchKind, "multi");
+messages.length = 0;
+
+vm.runInContext(
+  `
+  applySettings({ launchSteps: [{ id: "steam-step", settings: { launchKind: "steam" } }] });
+  openAppPicker("steam-step");
+  `,
+  sandbox
+);
+assert.strictEqual(messages[0].payload.event, "listApps");
+assert.strictEqual(messages[0].payload.catalogKind, "steam");
 messages.length = 0;
 
 vm.runInContext(

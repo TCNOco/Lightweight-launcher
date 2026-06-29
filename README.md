@@ -21,7 +21,7 @@ The property inspector accepts normal Windows paths. If you choose a shortcut or
 
 ## Demo
 
-<video src="docs/demo.mp4" controls width="822" height="524"></video>
+<video src="https://github.com/user-attachments/assets/c478a983-4f4c-4675-b276-3d5f52887904" controls width="822" height="524"></video>
 
 ## What It Launches
 

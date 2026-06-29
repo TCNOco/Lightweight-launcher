@@ -26,6 +26,9 @@ var commandLineToArgvW = syscall.NewLazyDLL("shell32.dll").NewProc("CommandLineT
 var localFree = syscall.NewLazyDLL("kernel32.dll").NewProc("LocalFree")
 
 func Launch(settings Settings) error {
+	if settings.LaunchKind == LaunchKindMulti {
+		return fmt.Errorf("multi-launch schedules must be run by the plugin")
+	}
 	if settings.LaunchKind == LaunchKindSteam {
 		appID := steamAppIDFromSettings(settings)
 		if appID == "" {
@@ -91,12 +94,15 @@ func launchCommand(target, args string) (file string, params string, err error) 
 }
 
 func isScriptLaunch(settings Settings, target string) bool {
-	return settings.ScriptPath != "" || isScriptExtension(filepath.Ext(target))
+	return settings.LaunchKind == LaunchKindCommand || settings.ScriptPath != "" || isScriptExtension(filepath.Ext(target))
 }
 
 func launchWorkingDirectory(settings Settings, target, file string) string {
 	if settings.LaunchKind == LaunchKindUWP || isUWPShellPath(file) {
 		return ""
+	}
+	if settings.LaunchKind == LaunchKindCommand {
+		return settings.StartIn
 	}
 	return firstNonEmpty(settings.StartIn, filepath.Dir(target))
 }

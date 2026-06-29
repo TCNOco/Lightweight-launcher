@@ -13,6 +13,10 @@ const elements = new Map();
 
 for (const id of [
   "appFieldLabel",
+  "singlePanel",
+  "multiPanel",
+  "addLaunchStep",
+  "launchSteps",
   "appPath",
   "startIn",
   "arguments",
@@ -63,6 +67,44 @@ for (const id of [
   });
 }
 
+function createMockElement(tagName = "div") {
+  const classes = new Set();
+  return {
+    tagName: String(tagName).toUpperCase(),
+    value: "",
+    checked: false,
+    hidden: false,
+    disabled: false,
+    readOnly: false,
+    textContent: "",
+    innerHTML: "",
+    className: "",
+    dataset: {},
+    children: [],
+    style: {},
+    focus() {},
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    },
+    setAttribute(name, value) {
+      this[name] = value;
+    },
+    addEventListener() {},
+    classList: {
+      remove(...names) {
+        names.forEach((name) => classes.delete(name));
+      },
+      add(name) {
+        classes.add(name);
+      },
+      contains(name) {
+        return classes.has(name);
+      },
+    },
+  };
+}
+
 const sandbox = {
   console,
   URLSearchParams,
@@ -73,6 +115,7 @@ const sandbox = {
   document: {
     getElementById: (id) => elements.get(id),
     querySelectorAll: (selector) => (selector === "[data-process-only]" ? [] : []),
+    createElement: createMockElement,
     addEventListener() {},
   },
 };

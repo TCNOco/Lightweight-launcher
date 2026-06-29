@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,9 +20,19 @@ var supportedExtensions = map[string]bool{
 }
 
 func ResolveSettings(settings Settings) (Settings, error) {
+	settings = expandSettingsEnv(settings)
 	settings.LaunchKind = NormalizeLaunchKind(settings.LaunchKind)
 	if settings.UseAppIcon == nil {
 		settings.UseAppIcon = defaultEnabledAppIcon()
+	}
+	if strings.TrimSpace(settings.StartIn) != "" {
+		settings.StartIn = normalizePath(settings.StartIn)
+	}
+	if settings.LaunchKind == LaunchKindMulti {
+		return resolveMultiSettings(settings)
+	}
+	if settings.LaunchKind == LaunchKindCommand {
+		return resolveCommandSettings(settings)
 	}
 	if settings.LaunchKind == LaunchKindSteam {
 		return resolveSteamSettings(settings)
@@ -141,6 +152,84 @@ func ResolveSettings(settings Settings) (Settings, error) {
 		iconIndex = settings.PreferredIconIndex
 	}
 	return resolveIconSettings(settings, iconSource, iconIndex, iconTypeForPath(iconSource)), nil
+}
+
+func resolveMultiSettings(settings Settings) (Settings, error) {
+	if len(settings.LaunchSteps) == 0 {
+		return settings, errors.New("add at least one launch step")
+	}
+
+	settings.LaunchKind = LaunchKindMulti
+	settings.AppPath = ""
+	settings.ResolvedPath = ""
+	settings.ScriptPath = ""
+	settings.StartIn = ""
+	settings.Arguments = ""
+	settings.Command = ""
+	settings.CommandShell = ""
+
+	steps := make([]LaunchStep, 0, len(settings.LaunchSteps))
+	for index, step := range settings.LaunchSteps {
+		if step.DelayAfterMs < 0 {
+			step.DelayAfterMs = 0
+		}
+		if step.ID == "" {
+			step.ID = fmt.Sprintf("step-%d", index+1)
+		}
+		step.Settings.LaunchKind = NormalizeLaunchKind(step.Settings.LaunchKind)
+		if step.Settings.LaunchKind == LaunchKindMulti {
+			return settings, fmt.Errorf("step %d cannot be another multi-launch", index+1)
+		}
+
+		resolved, err := ResolveSettings(step.Settings)
+		if err != nil {
+			return settings, fmt.Errorf("step %d: %w", index+1, err)
+		}
+		step.Settings = resolved
+		steps = append(steps, step)
+	}
+	settings.LaunchSteps = steps
+
+	if settings.AppIconEnabled() && len(steps) > 0 {
+		first := steps[0].Settings
+		settings.IconImage = first.IconImage
+		settings.IconSource = first.IconSource
+		settings.IconIndex = first.IconIndex
+		settings.IconType = first.IconType
+	} else {
+		settings.IconImage = ""
+		settings.IconSource = ""
+		settings.IconIndex = 0
+		settings.IconType = ""
+	}
+	return settings, nil
+}
+
+func resolveCommandSettings(settings Settings) (Settings, error) {
+	command := strings.TrimSpace(settings.Command)
+	if command == "" {
+		return settings, errors.New("enter a command")
+	}
+
+	settings.LaunchKind = LaunchKindCommand
+	settings.Command = command
+	settings.CommandShell = NormalizeCommandShell(settings.CommandShell)
+	settings.ScriptPath = ""
+	settings.UWPAppID = ""
+	settings.UWPPackageFamily = ""
+	settings.SteamAppID = ""
+	settings.SteamInstallDir = ""
+
+	switch settings.CommandShell {
+	case CommandShellPowerShell:
+		settings.AppPath = powershellHostPath()
+		settings.Arguments = "-NoProfile -ExecutionPolicy Bypass -Command " + quoteWindowsArg(command)
+	default:
+		settings.AppPath = commandPromptHostPath()
+		settings.Arguments = "/S /C " + quoteWindowsArg(command)
+	}
+	settings.ResolvedPath = settings.AppPath
+	return resolveIconSettings(settings, "", 0, ""), nil
 }
 
 func resolveScriptSettings(settings Settings, ext, scriptPath, scriptArgs string) (Settings, error) {
@@ -347,7 +436,7 @@ func dedupeStrings(values []string) []string {
 func normalizePath(path string) string {
 	path = strings.TrimSpace(path)
 	path = strings.Trim(path, `"`)
-	path = os.ExpandEnv(path)
+	path = expandPathEnv(path)
 	if path == "" {
 		return ""
 	}
@@ -361,6 +450,72 @@ func normalizePath(path string) string {
 		return filepath.Clean(abs)
 	}
 	return filepath.Clean(path)
+}
+
+func expandSettingsEnv(settings Settings) Settings {
+	settings.AppPath = expandPathEnv(settings.AppPath)
+	settings.ResolvedPath = expandPathEnv(settings.ResolvedPath)
+	settings.ScriptPath = expandPathEnv(settings.ScriptPath)
+	settings.StartIn = expandPathEnv(settings.StartIn)
+	settings.Arguments = expandEnvText(settings.Arguments)
+	settings.IconSource = expandPathEnv(settings.IconSource)
+	settings.PreferredIconSource = expandPathEnv(settings.PreferredIconSource)
+	settings.SteamInstallDir = expandPathEnv(settings.SteamInstallDir)
+	settings.Command = expandEnvText(settings.Command)
+	for index := range settings.LaunchSteps {
+		settings.LaunchSteps[index].Settings = expandSettingsEnv(settings.LaunchSteps[index].Settings)
+	}
+	return settings
+}
+
+func expandPathEnv(value string) string {
+	if value == "" {
+		return ""
+	}
+	return os.ExpandEnv(expandPercentEnv(value))
+}
+
+func expandEnvText(value string) string {
+	if value == "" {
+		return ""
+	}
+	return expandPercentEnv(value)
+}
+
+func expandPercentEnv(value string) string {
+	if !strings.Contains(value, "%") {
+		return value
+	}
+
+	var builder strings.Builder
+	for offset := 0; offset < len(value); {
+		if value[offset] != '%' {
+			builder.WriteByte(value[offset])
+			offset++
+			continue
+		}
+
+		end := strings.IndexByte(value[offset+1:], '%')
+		if end < 0 {
+			builder.WriteByte(value[offset])
+			offset++
+			continue
+		}
+		end += offset + 1
+		name := value[offset+1 : end]
+		if name == "" {
+			builder.WriteString("%%")
+			offset = end + 1
+			continue
+		}
+		if replacement, ok := os.LookupEnv(name); ok {
+			builder.WriteString(replacement)
+		} else {
+			builder.WriteString(value[offset : end+1])
+		}
+		offset = end + 1
+	}
+	return builder.String()
 }
 
 func firstNonEmpty(values ...string) string {

@@ -27,3 +27,5 @@ go.work.sum
 /.gomodcache
 /dist
 .codegraph
+/cmd/lightweight-launcher/lightweight-launcher.rc
+/cmd/lightweight-launcher/rsrc_windows_amd64.syso

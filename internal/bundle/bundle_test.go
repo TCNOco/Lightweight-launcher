@@ -46,9 +46,10 @@ func TestManifestInstallAssets(t *testing.T) {
 		t.Fatal("manifest is missing CategoryIcon")
 	}
 	wantActions := map[string]string{
-		"co.tcno.streamdeck.lightweightlauncher.process": "Process Launcher",
-		"co.tcno.streamdeck.lightweightlauncher.uwp":     "Lightweight UWP",
-		"co.tcno.streamdeck.lightweightlauncher.steam":   "Lightweight Steam",
+		"co.tcno.streamdeck.lightweightlauncher.process":     "Process Launcher",
+		"co.tcno.streamdeck.lightweightlauncher.uwp":         "Lightweight UWP",
+		"co.tcno.streamdeck.lightweightlauncher.steam":       "Lightweight Steam",
+		"co.tcno.streamdeck.lightweightlauncher.multilaunch": "Lightweight Multi-Launch",
 	}
 	if len(manifest.Actions) != len(wantActions) {
 		t.Fatalf("unexpected action count: %#v", manifest.Actions)

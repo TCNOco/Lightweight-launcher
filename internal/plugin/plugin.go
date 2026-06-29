@@ -75,6 +75,7 @@ type sendToPluginPayload struct {
 	Event         string              `json:"event"`
 	ActionContext string              `json:"actionContext,omitempty"`
 	CatalogKind   string              `json:"catalogKind,omitempty"`
+	StepID        string              `json:"stepId,omitempty"`
 	Settings      launcher.Settings   `json:"settings"`
 	Apps          []launcher.AppEntry `json:"apps,omitempty"`
 }
@@ -83,10 +84,17 @@ type propertyInspectorResponse struct {
 	Event       string              `json:"event"`
 	CatalogKind string              `json:"catalogKind,omitempty"`
 	Target      string              `json:"target,omitempty"`
+	StepID      string              `json:"stepId,omitempty"`
 	Settings    *launcher.Settings  `json:"settings,omitempty"`
 	Apps        []launcher.AppEntry `json:"apps,omitempty"`
 	Done        bool                `json:"done,omitempty"`
 	Error       string              `json:"error,omitempty"`
+}
+
+type scheduleOps struct {
+	kill   func(launcher.Settings) error
+	launch func(launcher.Settings) error
+	sleep  func(time.Duration)
 }
 
 func Run(args Args) error {
@@ -233,18 +241,20 @@ func (rt *runtime) handleSendToPlugin(event streamDeckEvent) {
 	switch payload.Event {
 	case "resolvePath":
 		resolved, err := launcher.ResolveSettings(payload.Settings)
-		response := propertyInspectorResponse{Event: "pathResolved"}
+		response := propertyInspectorResponse{Event: "pathResolved", StepID: payload.StepID}
 		if err != nil {
 			response.Error = err.Error()
 		} else {
 			response.Settings = &resolved
-			rt.applyActionImage(payload.ActionContext, resolved)
+			if payload.StepID == "" {
+				rt.applyActionImage(payload.ActionContext, resolved)
+			}
 		}
 		rt.sendToPropertyInspector(event, response)
 	case "pickAppPath":
-		go rt.pickAppPath(event, payload.Settings, payload.ActionContext)
+		go rt.pickAppPath(event, payload.Settings, payload.ActionContext, payload.StepID)
 	case "pickStartIn":
-		go rt.pickStartIn(event, payload.Settings)
+		go rt.pickStartIn(event, payload.Settings, payload.StepID)
 	case "listApps":
 		go rt.listApps(event, catalogKindFromPayload(payload))
 	case "loadAppIcons":
@@ -259,16 +269,16 @@ func catalogKindFromPayload(payload sendToPluginPayload) string {
 	return launcher.NormalizeLaunchKind(payload.Settings.LaunchKind)
 }
 
-func (rt *runtime) pickAppPath(event streamDeckEvent, settings launcher.Settings, actionContext string) {
+func (rt *runtime) pickAppPath(event streamDeckEvent, settings launcher.Settings, actionContext string, stepID string) {
 	path, err := launcher.PickAppPath(settings.AppPath)
-	response := propertyInspectorResponse{Event: "pathPicked", Target: "appPath"}
+	response := propertyInspectorResponse{Event: "pathPicked", Target: "appPath", StepID: stepID}
 	if err != nil {
 		response.Error = err.Error()
 		rt.sendToPropertyInspector(event, response)
 		return
 	}
 	if path == "" {
-		rt.sendToPropertyInspector(event, propertyInspectorResponse{Event: "pathPickCanceled", Target: "appPath"})
+		rt.sendToPropertyInspector(event, propertyInspectorResponse{Event: "pathPickCanceled", Target: "appPath", StepID: stepID})
 		return
 	}
 
@@ -278,7 +288,9 @@ func (rt *runtime) pickAppPath(event streamDeckEvent, settings launcher.Settings
 		response.Error = err.Error()
 	} else {
 		response.Settings = &resolved
-		rt.applyActionImage(actionContext, resolved)
+		if stepID == "" {
+			rt.applyActionImage(actionContext, resolved)
+		}
 	}
 	rt.sendToPropertyInspector(event, response)
 }
@@ -303,19 +315,22 @@ func resetAppPathSelection(settings launcher.Settings, path string) launcher.Set
 	settings.UWPPackageFamily = ""
 	settings.SteamAppID = ""
 	settings.SteamInstallDir = ""
+	settings.Command = ""
+	settings.CommandShell = ""
+	settings.LaunchSteps = nil
 	return settings
 }
 
-func (rt *runtime) pickStartIn(event streamDeckEvent, settings launcher.Settings) {
+func (rt *runtime) pickStartIn(event streamDeckEvent, settings launcher.Settings, stepID string) {
 	path, err := launcher.PickFolder(settings.StartIn)
-	response := propertyInspectorResponse{Event: "pathPicked", Target: "startIn"}
+	response := propertyInspectorResponse{Event: "pathPicked", Target: "startIn", StepID: stepID}
 	if err != nil {
 		response.Error = err.Error()
 		rt.sendToPropertyInspector(event, response)
 		return
 	}
 	if path == "" {
-		rt.sendToPropertyInspector(event, propertyInspectorResponse{Event: "pathPickCanceled", Target: "startIn"})
+		rt.sendToPropertyInspector(event, propertyInspectorResponse{Event: "pathPickCanceled", Target: "startIn", StepID: stepID})
 		return
 	}
 
@@ -539,6 +554,11 @@ func (rt *runtime) launch(context string, settings launcher.Settings) {
 		return
 	}
 
+	if resolved.LaunchKind == launcher.LaunchKindMulti {
+		go rt.launchSchedule(context, resolved)
+		return
+	}
+
 	if resolved.KillExisting {
 		if err := launcher.KillExisting(resolved); err != nil {
 			log.Printf("kill existing failed: %v", err)
@@ -552,6 +572,56 @@ func (rt *runtime) launch(context string, settings launcher.Settings) {
 		rt.showAlert(context)
 		return
 	}
+}
+
+func (rt *runtime) launchSchedule(context string, settings launcher.Settings) {
+	err := runResolvedLaunchSchedule(settings, scheduleOps{
+		kill:   launcher.KillExisting,
+		launch: launcher.Launch,
+		sleep:  time.Sleep,
+	})
+	if err != nil {
+		log.Printf("multi-launch failed: %v", err)
+		rt.showAlert(context)
+	}
+}
+
+func runResolvedLaunchSchedule(settings launcher.Settings, ops scheduleOps) error {
+	if launcher.NormalizeLaunchKind(settings.LaunchKind) != launcher.LaunchKindMulti {
+		return fmt.Errorf("expected multi-launch settings")
+	}
+	if len(settings.LaunchSteps) == 0 {
+		return fmt.Errorf("launch schedule is empty")
+	}
+	if ops.kill == nil {
+		ops.kill = launcher.KillExisting
+	}
+	if ops.launch == nil {
+		ops.launch = launcher.Launch
+	}
+	if ops.sleep == nil {
+		ops.sleep = time.Sleep
+	}
+
+	for index, step := range settings.LaunchSteps {
+		stepNumber := index + 1
+		stepSettings := step.Settings
+		if launcher.NormalizeLaunchKind(stepSettings.LaunchKind) == launcher.LaunchKindMulti {
+			return fmt.Errorf("step %d cannot be another multi-launch", stepNumber)
+		}
+		if stepSettings.KillExisting {
+			if err := ops.kill(stepSettings); err != nil {
+				return fmt.Errorf("step %d kill existing: %w", stepNumber, err)
+			}
+		}
+		if err := ops.launch(stepSettings); err != nil {
+			return fmt.Errorf("step %d launch: %w", stepNumber, err)
+		}
+		if index < len(settings.LaunchSteps)-1 && step.DelayAfterMs > 0 {
+			ops.sleep(time.Duration(step.DelayAfterMs) * time.Millisecond)
+		}
+	}
+	return nil
 }
 
 func (rt *runtime) kill(context string, settings launcher.Settings) {

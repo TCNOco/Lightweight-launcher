@@ -7,10 +7,10 @@
   "CodePath": "bin/lightweight-launcher.exe",
   "CodePathWin": "bin/lightweight-launcher.exe",
   "Name": "Lightweight Launcher",
-  "Description": "Launch and control Windows processes, UWP apps, and Steam games from Stream Deck.",
+  "Description": "Launch and control Windows processes, UWP apps, Steam games, and launch schedules from Stream Deck.",
   "Icon": "imgs/pluginIcon",
   "URL": "https://tcno.co",
-  "Version": "1.0.0.27",
+  "Version": "1.0.0.28",
   "SDKVersion": 2,
   "Software": {
     "MinimumVersion": "6.6"
@@ -65,6 +65,25 @@
       "Name": "Lightweight Steam",
       "Icon": "imgs/actionIconSvg",
       "Tooltip": "Launch the configured Steam game",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": true,
+      "States": [
+        {
+          "Name": "Default",
+          "Image": "imgs/actionDefault",
+          "State": 0
+        }
+      ],
+      "PropertyInspectorPath": "ui/propertyinspector.html"
+    },
+    {
+      "UUID": "co.tcno.streamdeck.lightweightlauncher.multilaunch",
+      "Name": "Lightweight Multi-Launch",
+      "Icon": "imgs/actionIconSvg",
+      "Tooltip": "Launch a configured schedule of apps and commands",
       "Controllers": [
         "Keypad"
       ],

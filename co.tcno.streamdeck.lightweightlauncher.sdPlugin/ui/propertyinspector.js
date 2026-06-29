@@ -1100,6 +1100,7 @@ function renderDelayField(grid, step) {
     settings.launchSteps = normalizedLaunchSteps(settings.launchSteps).map((candidate) =>
       candidate.id === step.id
         ? { ...candidate, delayAfterMs: Math.max(0, Math.round(Number.parseFloat(input.value) || 0)) }
+
         : candidate
     );
     persistSettings();

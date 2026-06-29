@@ -1090,16 +1090,16 @@ function renderArgumentsField(grid, step) {
 }
 
 function renderDelayField(grid, step) {
-  const row = stepRow("Delay after");
+  const row = stepRow("Delay after (ms)");
   const input = document.createElement("input");
   input.type = "number";
   input.min = "0";
-  input.step = "0.1";
-  input.value = String((step.delayAfterMs || 0) / 1000);
+  input.step = "100";
+  input.value = String(step.delayAfterMs || 0);
   input.addEventListener("input", () => {
     settings.launchSteps = normalizedLaunchSteps(settings.launchSteps).map((candidate) =>
       candidate.id === step.id
-        ? { ...candidate, delayAfterMs: Math.max(0, Math.round((Number.parseFloat(input.value) || 0) * 1000)) }
+        ? { ...candidate, delayAfterMs: Math.max(0, Math.round(Number.parseFloat(input.value) || 0)) }
         : candidate
     );
     persistSettings();

@@ -7,13 +7,13 @@
   "CodePath": "bin/lightweight-launcher.exe",
   "CodePathWin": "bin/lightweight-launcher.exe",
   "Name": "Lightweight Launcher",
-  "Description": "Launch and control Windows processes, UWP apps, Steam games, and launch schedules from Stream Deck.",
+  "Description": "Launch and control Windows processes, UWP apps, Steam games, and even chain app launches from Stream Deck.",
   "Icon": "imgs/pluginIcon",
   "URL": "https://tcno.co",
   "Version": "1.0.0.28",
-  "SDKVersion": 2,
+  "SDKVersion": 3,
   "Software": {
-    "MinimumVersion": "6.6"
+    "MinimumVersion": "6.9"
   },
   "OS": [
     {

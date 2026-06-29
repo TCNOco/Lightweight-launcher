@@ -19,6 +19,12 @@ Lightweight Launcher adds a **Process Launcher** action to the Elgato Stream Dec
 
 The property inspector accepts normal Windows paths. If you choose a shortcut or script, the plugin resolves the launcher details before saving the settings.
 
+## Demo
+
+<video src="docs/demo.mp4" controls muted playsinline></video>
+
+[Watch the demo video](docs/demo.mp4)
+
 ## What It Launches
 
 | Target | What happens |

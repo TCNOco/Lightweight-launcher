@@ -12,6 +12,7 @@ const messages = [];
 const elements = new Map();
 
 for (const id of [
+  "appFieldLabel",
   "appPath",
   "startIn",
   "arguments",
@@ -41,9 +42,14 @@ for (const id of [
     hidden: id === "appPicker" || id === "appPickerStatus",
     textContent: "",
     innerHTML: "",
+    readOnly: false,
+    placeholder: "",
     listeners,
     focus() {},
     appendChild() {},
+    setAttribute(name, value) {
+      this[name] = value;
+    },
     classList: {
       remove(...names) {
         names.forEach((name) => classes.delete(name));
@@ -60,6 +66,8 @@ for (const id of [
     },
   });
 }
+
+const processOnlyNodes = Array.from({ length: 6 }, () => ({ hidden: false }));
 
 const sandbox = {
   console,
@@ -82,6 +90,7 @@ const sandbox = {
   },
   document: {
     getElementById: (id) => elements.get(id),
+    querySelectorAll: (selector) => (selector === "[data-process-only]" ? processOnlyNodes : []),
     addEventListener() {},
   },
 };
@@ -166,6 +175,79 @@ assert.strictEqual(messages[0].payload.iconSource, "");
 assert.strictEqual(messages[0].payload.preferredIconSource, "");
 messages.length = 0;
 
+vm.runInContext(
+  `
+  action = ACTIONS.uwp;
+  applySettings({});
+  `,
+  sandbox
+);
+sandbox.selectedUWP = {
+  name: "Calculator",
+  kind: "uwp",
+  id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+  path: "shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+  targetPath: "shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+  iconSource: "C:\\Program Files\\WindowsApps\\Calculator\\Assets\\Logo.png",
+  iconType: "image",
+  iconImage: "data:image/png;base64,UWP=",
+};
+vm.runInContext("selectCatalogApp(selectedUWP)", sandbox);
+
+assert.strictEqual(messages[0].event, "setSettings");
+assert.strictEqual(messages[0].payload.launchKind, "uwp");
+assert.strictEqual(messages[0].payload.displayName, "Calculator");
+assert.strictEqual(messages[0].payload.uwpAppId, sandbox.selectedUWP.id);
+assert.strictEqual(messages[0].payload.uwpPackageFamilyName, "Microsoft.WindowsCalculator_8wekyb3d8bbwe");
+assert.strictEqual(messages[0].payload.appPath, sandbox.selectedUWP.path);
+assert.strictEqual(messages[0].payload.startIn, "");
+assert.strictEqual(messages[0].payload.arguments, "");
+assert.strictEqual(messages[0].payload.iconType, "image");
+assert.strictEqual(messages[0].payload.iconImage, sandbox.selectedUWP.iconImage);
+assert.strictEqual(messages[1].payload.catalogKind, "uwp");
+messages.length = 0;
+
+vm.runInContext(
+  `
+  action = ACTIONS.steam;
+  applySettings({});
+  `,
+  sandbox
+);
+sandbox.selectedSteam = {
+  name: "Half-Life",
+  kind: "steam",
+  id: "70",
+  path: "steam://rungameid/70",
+  targetPath: "steam://rungameid/70",
+  installDir: "D:\\Steam\\steamapps\\common\\Half-Life",
+  iconSource: "C:\\Program Files (x86)\\Steam\\appcache\\librarycache\\70\\logo.png",
+  iconType: "image",
+  iconImage: "data:image/png;base64,STEAM=",
+};
+vm.runInContext("selectCatalogApp(selectedSteam)", sandbox);
+
+assert.strictEqual(messages[0].event, "setSettings");
+assert.strictEqual(messages[0].payload.launchKind, "steam");
+assert.strictEqual(messages[0].payload.displayName, "Half-Life");
+assert.strictEqual(messages[0].payload.steamAppId, "70");
+assert.strictEqual(messages[0].payload.steamInstallDir, sandbox.selectedSteam.installDir);
+assert.strictEqual(messages[0].payload.appPath, "steam://rungameid/70");
+assert.strictEqual(messages[0].payload.startIn, sandbox.selectedSteam.installDir);
+assert.strictEqual(messages[0].payload.arguments, "");
+assert.strictEqual(messages[0].payload.iconType, "image");
+assert.strictEqual(messages[0].payload.iconImage, sandbox.selectedSteam.iconImage);
+assert.strictEqual(messages[1].payload.catalogKind, "steam");
+messages.length = 0;
+
+vm.runInContext(
+  `
+  action = ACTIONS.process;
+  applySettings({});
+  `,
+  sandbox
+);
+
 const apps = Array.from({ length: 35 }, (_, index) => {
   const suffix = String(index).padStart(2, "0");
   return {
@@ -237,7 +319,9 @@ vm.runInContext(
 
 assert.strictEqual(messages.length, 1);
 assert.strictEqual(messages[0].payload.event, "loadAppIcons");
+assert.strictEqual(messages[0].payload.catalogKind, "process");
 assert.strictEqual(messages[0].payload.apps.length, 32);
+assert.strictEqual(messages[0].payload.apps[0].kind, "process");
 assert.strictEqual(messages[0].payload.apps[0].path, "C:\\Apps\\App00.exe");
 
 sandbox.iconResponse = {
@@ -275,5 +359,6 @@ vm.runInContext("handleMessage(iconDoneResponse)", sandbox);
 
 assert.strictEqual(messages.length, 2);
 assert.strictEqual(messages[1].payload.event, "loadAppIcons");
+assert.strictEqual(messages[1].payload.catalogKind, "process");
 assert.strictEqual(messages[1].payload.apps.length, 3);
 assert.strictEqual(messages[1].payload.apps[0].path, "C:\\Apps\\App32.exe");

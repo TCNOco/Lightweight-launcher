@@ -43,6 +43,18 @@ func TestCompletePressSuppressesLaunchWhenLongTimerFired(t *testing.T) {
 	}
 }
 
+func TestLongPressOperationForSettings(t *testing.T) {
+	if got := longPressOperationForSettings(launcher.Settings{LongPressToExit: true}); got != longPressKill {
+		t.Fatalf("process long press operation = %d, want kill", got)
+	}
+	if got := longPressOperationForSettings(launcher.Settings{LaunchKind: launcher.LaunchKindSteam}); got != longPressOpenInstallDir {
+		t.Fatalf("steam long press operation = %d, want open install dir", got)
+	}
+	if got := longPressOperationForSettings(launcher.Settings{}); got != longPressNone {
+		t.Fatalf("default long press operation = %d, want none", got)
+	}
+}
+
 func TestSetImageMessageTargetsActionContext(t *testing.T) {
 	message := setImageMessage("actionContext", "data:image/png;base64,abc")
 	data, err := json.Marshal(message)

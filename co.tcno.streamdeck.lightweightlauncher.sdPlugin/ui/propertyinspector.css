@@ -50,6 +50,11 @@ body {
   width: 100%;
 }
 
+.field input[type="text"][readonly] {
+  color: #cfd8e3;
+  cursor: default;
+}
+
 .input-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 34px;

@@ -8,8 +8,8 @@
   </head>
   <body>
     <main class="panel">
-      <label class="field">
-        <span class="field-label">App path</span>
+      <label id="appField" class="field">
+        <span id="appFieldLabel" class="field-label">App path</span>
         <span class="input-row app-path-row">
           <input
             id="appPath"
@@ -26,7 +26,7 @@
           <button id="browseAppPath" type="button" title="Browse for an app, shortcut, or script">...</button>
         </span>
       </label>
-      <label class="field">
+      <label class="field" data-process-only>
         <span class="field-label">Start in</span>
         <span class="input-row">
           <input
@@ -39,7 +39,7 @@
           <button id="browseStartIn" type="button" title="Browse for a startup folder">...</button>
         </span>
       </label>
-      <label class="field">
+      <label class="field" data-process-only>
         <span class="field-label">Arguments</span>
         <input
           id="arguments"
@@ -50,19 +50,19 @@
         />
       </label>
 
-      <label class="switch">
+      <label class="switch" data-process-only>
         <input id="runAsAdmin" type="checkbox" />
         <span>Run as admin</span>
       </label>
-      <label class="switch">
+      <label class="switch" data-process-only>
         <input id="killExisting" type="checkbox" />
         <span>Kill existing instances</span>
       </label>
-      <label class="switch">
+      <label class="switch" data-process-only>
         <input id="startNoActivate" type="checkbox" />
         <span>Start without tabbing in</span>
       </label>
-      <label class="switch">
+      <label class="switch" data-process-only>
         <input id="startHidden" type="checkbox" />
         <span>Start hidden</span>
       </label>
@@ -70,7 +70,7 @@
         <input id="useAppIcon" type="checkbox" />
         <span>Use app icon</span>
       </label>
-      <label class="switch">
+      <label class="switch" data-process-only>
         <input id="longPressToExit" type="checkbox" />
         <span>Long press to exit app</span>
       </label>

@@ -1,4 +1,12 @@
+const ACTIONS = {
+  process: "co.tcno.streamdeck.lightweightlauncher.process",
+  uwp: "co.tcno.streamdeck.lightweightlauncher.uwp",
+  steam: "co.tcno.streamdeck.lightweightlauncher.steam",
+};
+
 const DEFAULT_SETTINGS = {
+  launchKind: "process",
+  displayName: "",
   appPath: "",
   resolvedPath: "",
   scriptPath: "",
@@ -12,11 +20,43 @@ const DEFAULT_SETTINGS = {
   iconImage: "",
   iconSource: "",
   iconIndex: 0,
+  iconType: "",
   preferredIconSource: "",
   preferredIconIndex: 0,
   longPressToExit: false,
   startInEdited: false,
   argumentsEdited: false,
+  uwpAppId: "",
+  uwpPackageFamilyName: "",
+  steamAppId: "",
+  steamInstallDir: "",
+};
+
+const ACTION_CONFIG = {
+  process: {
+    label: "App path",
+    placeholder: "C:\\Program Files\\...",
+    pickerLabel: "apps",
+    empty: "No apps found.",
+    loading: "Loading apps...",
+    selectedPrefix: "Selected",
+  },
+  uwp: {
+    label: "UWP app",
+    placeholder: "Choose a UWP app",
+    pickerLabel: "UWP apps",
+    empty: "No UWP apps found.",
+    loading: "Loading UWP apps...",
+    selectedPrefix: "Selected UWP app",
+  },
+  steam: {
+    label: "Steam game",
+    placeholder: "Choose a Steam game",
+    pickerLabel: "Steam games",
+    empty: "No Steam games found.",
+    loading: "Loading Steam games...",
+    selectedPrefix: "Selected Steam game",
+  },
 };
 
 const DEFAULT_LABEL = "";
@@ -29,6 +69,7 @@ let propertyInspectorUUID = null;
 let registerEvent = null;
 
 const elements = {
+  appFieldLabel: () => document.getElementById("appFieldLabel"),
   appPath: () => document.getElementById("appPath"),
   startIn: () => document.getElementById("startIn"),
   args: () => document.getElementById("arguments"),
@@ -49,6 +90,7 @@ const elements = {
   appPickerStatusText: () => document.getElementById("appPickerStatusText"),
   appList: () => document.getElementById("appList"),
   appListEmpty: () => document.getElementById("appListEmpty"),
+  processOnly: () => Array.from(document.querySelectorAll("[data-process-only]")),
 };
 
 const settings = { ...DEFAULT_SETTINGS };
@@ -73,26 +115,95 @@ function safeJsonParse(value) {
   }
 }
 
+function activeLaunchKind() {
+  if (action === ACTIONS.uwp) {
+    return "uwp";
+  }
+  if (action === ACTIONS.steam) {
+    return "steam";
+  }
+  return "process";
+}
+
+function actionConfig() {
+  return ACTION_CONFIG[activeLaunchKind()] || ACTION_CONFIG.process;
+}
+
+function isProcessAction() {
+  return activeLaunchKind() === "process";
+}
+
 function currentActionSettings() {
-  return {
-    appPath: elements.appPath().value.trim(),
-    resolvedPath: settings.resolvedPath || "",
-    scriptPath: settings.scriptPath || "",
-    startIn: elements.startIn().value.trim(),
-    arguments: elements.args().value.trim(),
-    runAsAdmin: elements.runAsAdmin().checked,
-    killExisting: elements.killExisting().checked,
-    startNoActivate: elements.startNoActivate().checked,
-    startHidden: elements.startHidden().checked,
+  const kind = activeLaunchKind();
+  const base = {
+    ...settings,
+    launchKind: kind,
     useAppIcon: elements.useAppIcon().checked,
     iconImage: settings.iconImage || "",
     iconSource: settings.iconSource || "",
     iconIndex: Number.isInteger(settings.iconIndex) ? settings.iconIndex : 0,
+    iconType: settings.iconType || "",
     preferredIconSource: settings.preferredIconSource || "",
     preferredIconIndex: Number.isInteger(settings.preferredIconIndex) ? settings.preferredIconIndex : 0,
-    longPressToExit: elements.longPressToExit().checked,
-    startInEdited: !!settings.startInEdited,
-    argumentsEdited: !!settings.argumentsEdited,
+  };
+
+  if (kind === "process") {
+    return {
+      ...base,
+      appPath: elements.appPath().value.trim(),
+      resolvedPath: settings.resolvedPath || "",
+      scriptPath: settings.scriptPath || "",
+      startIn: elements.startIn().value.trim(),
+      arguments: elements.args().value.trim(),
+      runAsAdmin: elements.runAsAdmin().checked,
+      killExisting: elements.killExisting().checked,
+      startNoActivate: elements.startNoActivate().checked,
+      startHidden: elements.startHidden().checked,
+      longPressToExit: elements.longPressToExit().checked,
+      startInEdited: !!settings.startInEdited,
+      argumentsEdited: !!settings.argumentsEdited,
+      displayName: settings.displayName || "",
+    };
+  }
+
+  if (kind === "uwp") {
+    return {
+      ...base,
+      appPath: settings.appPath || "",
+      resolvedPath: settings.resolvedPath || settings.appPath || "",
+      scriptPath: "",
+      startIn: "",
+      arguments: "",
+      runAsAdmin: false,
+      killExisting: false,
+      startNoActivate: false,
+      startHidden: false,
+      longPressToExit: false,
+      startInEdited: false,
+      argumentsEdited: false,
+      displayName: settings.displayName || elements.appPath().value.trim(),
+      uwpAppId: settings.uwpAppId || "",
+      uwpPackageFamilyName: settings.uwpPackageFamilyName || packageFamilyFromUWPAppID(settings.uwpAppId),
+    };
+  }
+
+  return {
+    ...base,
+    appPath: settings.appPath || "",
+    resolvedPath: settings.resolvedPath || settings.appPath || "",
+    scriptPath: "",
+    startIn: settings.steamInstallDir || "",
+    arguments: "",
+    runAsAdmin: false,
+    killExisting: false,
+    startNoActivate: false,
+    startHidden: false,
+    longPressToExit: false,
+    startInEdited: false,
+    argumentsEdited: false,
+    displayName: settings.displayName || elements.appPath().value.trim(),
+    steamAppId: settings.steamAppId || "",
+    steamInstallDir: settings.steamInstallDir || "",
   };
 }
 
@@ -148,28 +259,67 @@ function setSettings(settingsPayload) {
 }
 
 function sendResolvedPathRequest() {
-  const appPath = elements.appPath().value.trim();
-  if (!appPath) {
+  const kind = activeLaunchKind();
+  const payload = currentActionSettings();
+  if (kind === "process" && !payload.appPath) {
     renderStatus("Enter an app path.", "error");
+    return;
+  }
+  if (kind === "uwp" && !payload.uwpAppId) {
+    renderStatus("Choose a UWP app.", "error");
+    return;
+  }
+  if (kind === "steam" && !payload.steamAppId) {
+    renderStatus("Choose a Steam game.", "error");
     return;
   }
 
   renderStatus("Resolving path...");
   sendToPlugin({
     event: "resolvePath",
-    settings: currentActionSettings(),
+    catalogKind: kind,
+    settings: payload,
   });
+}
+
+function applyActionMode() {
+  const kind = activeLaunchKind();
+  const config = actionConfig();
+  const process = kind === "process";
+
+  elements.appFieldLabel().textContent = config.label;
+  elements.appPath().placeholder = config.placeholder;
+  elements.appPath().readOnly = !process;
+  elements.browseAppPath().hidden = !process;
+  elements.appSearch().placeholder = `Search ${config.pickerLabel}`;
+  elements.appPicker().setAttribute("aria-label", `Detected ${config.pickerLabel}`);
+
+  for (const node of elements.processOnly()) {
+    node.hidden = !process;
+  }
+}
+
+function resetCatalogState() {
+  appCatalog = [];
+  filteredApps = [];
+  appCatalogLoaded = false;
+  appCatalogLoading = false;
+  appCatalogFullyLoaded = false;
+  requestedAppIcons = new Set();
+  appIconRequestInFlight = false;
 }
 
 function applySettings(next) {
   const merged = {
     ...DEFAULT_SETTINGS,
     ...next,
+    launchKind: activeLaunchKind(),
   };
 
   Object.assign(settings, merged);
+  applyActionMode();
 
-  elements.appPath().value = merged.appPath || "";
+  elements.appPath().value = isProcessAction() ? merged.appPath || "" : merged.displayName || "";
   elements.startIn().value = merged.startIn || "";
   elements.args().value = merged.arguments || "";
   elements.runAsAdmin().checked = !!merged.runAsAdmin;
@@ -179,7 +329,7 @@ function applySettings(next) {
   elements.useAppIcon().checked = merged.useAppIcon !== false;
   elements.longPressToExit().checked = !!merged.longPressToExit;
 
-  if (!settings.appPath) {
+  if (!selectedLaunchValue()) {
     renderStatus(DEFAULT_LABEL);
   }
 }
@@ -188,6 +338,17 @@ function persistSettings() {
   const next = currentActionSettings();
   Object.assign(settings, next);
   setSettings(next);
+}
+
+function selectedLaunchValue() {
+  const kind = activeLaunchKind();
+  if (kind === "uwp") {
+    return settings.uwpAppId;
+  }
+  if (kind === "steam") {
+    return settings.steamAppId;
+  }
+  return elements.appPath().value.trim();
 }
 
 function handleMessage(event) {
@@ -208,13 +369,17 @@ function handleMessage(event) {
   }
 
   const payload = json.payload || {};
+  if (payload.catalogKind && payload.catalogKind !== activeLaunchKind()) {
+    return;
+  }
+
   if (payload.settings) {
     applySettings(payload.settings);
     setSettings(payload.settings);
   }
 
   if (payload.event === "pathResolved" && payload.settings) {
-    renderStatus(`Resolved: ${payload.settings.resolvedPath || payload.settings.appPath || "path ok"}`, "ok");
+    renderStatus(`Resolved: ${payload.settings.displayName || payload.settings.resolvedPath || payload.settings.appPath || "path ok"}`, "ok");
     return;
   }
 
@@ -307,12 +472,14 @@ function openAppPicker() {
   if (!appCatalogLoading) {
     appCatalogLoading = true;
     if (!appCatalogLoaded) {
-      renderAppListMessage("Loading apps...");
+      renderAppListMessage(actionConfig().loading);
     } else {
       updateAppPickerStatus();
     }
     sendToPlugin({
       event: "listApps",
+      catalogKind: activeLaunchKind(),
+      settings: currentActionSettings(),
     });
   }
 }
@@ -339,7 +506,7 @@ function renderAppList() {
     if (terms.length === 0) {
       return true;
     }
-    const haystack = [app.name, app.path, app.targetPath, app.source]
+    const haystack = [app.name, app.path, app.targetPath, app.source, app.id, app.installDir]
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
@@ -348,7 +515,7 @@ function renderAppList() {
 
   list.innerHTML = "";
   empty.hidden = filteredApps.length > 0 || appCatalogLoading;
-  empty.textContent = appCatalogLoaded ? "No apps found." : "Loading apps...";
+  empty.textContent = appCatalogLoaded ? actionConfig().empty : actionConfig().loading;
 
   for (const app of filteredApps) {
     list.appendChild(renderAppItem(app));
@@ -367,17 +534,18 @@ function updateAppPickerStatus() {
 
   const appCount = appCatalog.length;
   const iconStats = appIconStats();
+  const label = actionConfig().pickerLabel;
   let message = "";
   let state = "";
 
   if (appCatalogLoading || !appCatalogFullyLoaded) {
-    message = appCount > 0 ? `Finding apps... ${appCount} found` : "Finding apps...";
+    message = appCount > 0 ? `Finding ${label}... ${appCount} found` : `Finding ${label}...`;
     state = "loading";
   } else if (appIconRequestInFlight || iconStats.pending > 0) {
     message = iconStats.total > 0 ? `Loading icons... ${iconStats.loaded}/${iconStats.total}` : "Loading icons...";
     state = "loading";
   } else if (appCatalogLoaded) {
-    message = `${appCount} apps ready`;
+    message = `${appCount} ${label} ready`;
     state = "done";
   }
 
@@ -417,7 +585,7 @@ function renderAppItem(app) {
   button.className = "app-item";
   button.setAttribute("role", "option");
   button.disabled = !!app.resolving;
-  button.title = app.resolving ? "Resolving shortcut..." : app.targetPath || app.path || app.name || "";
+  button.title = app.resolving ? "Resolving shortcut..." : app.installDir || app.targetPath || app.path || app.name || "";
   button.addEventListener("click", () => selectCatalogApp(app));
 
   const icon = document.createElement(app.iconImage ? "img" : "span");
@@ -438,7 +606,7 @@ function renderAppItem(app) {
 
   const path = document.createElement("span");
   path.className = "app-item-path";
-  path.textContent = app.resolving ? "Resolving..." : app.targetPath || app.path || "";
+  path.textContent = app.resolving ? "Resolving..." : app.installDir || app.targetPath || app.path || "";
 
   text.appendChild(name);
   text.appendChild(path);
@@ -448,37 +616,68 @@ function renderAppItem(app) {
 }
 
 function selectCatalogApp(app) {
-  if (!app || !app.path || app.resolving) {
+  if (!app || (!app.path && !app.id) || app.resolving) {
     return;
   }
 
+  const kind = activeLaunchKind();
   closeAppPicker();
-  elements.appPath().value = app.path;
-  elements.startIn().value = app.startIn || "";
-  elements.args().value = app.arguments || "";
-  settings.resolvedPath = "";
-  settings.scriptPath = "";
+  resetSelectionDerivedFields();
+  settings.launchKind = kind;
+  settings.displayName = app.name || "";
+  settings.appPath = app.path || "";
+  settings.resolvedPath = app.targetPath || app.path || "";
+  settings.startIn = app.startIn || "";
+  settings.arguments = app.arguments || "";
   settings.iconImage = app.iconImage || "";
   settings.iconSource = app.iconSource || "";
   settings.iconIndex = Number.isInteger(app.iconIndex) ? app.iconIndex : 0;
+  settings.iconType = app.iconType || "";
   settings.preferredIconSource = app.iconSource || "";
   settings.preferredIconIndex = Number.isInteger(app.iconIndex) ? app.iconIndex : 0;
   settings.startInEdited = false;
   settings.argumentsEdited = false;
+
+  if (kind === "uwp") {
+    settings.uwpAppId = app.id || app.path || "";
+    settings.uwpPackageFamilyName = packageFamilyFromUWPAppID(settings.uwpAppId);
+  } else if (kind === "steam") {
+    settings.steamAppId = app.id || steamAppIDFromPath(app.path);
+    settings.steamInstallDir = app.installDir || "";
+    settings.startIn = settings.steamInstallDir;
+  }
+
+  elements.appPath().value = kind === "process" ? settings.appPath : settings.displayName;
+  elements.startIn().value = settings.startIn || "";
+  elements.args().value = settings.arguments || "";
   persistSettings();
   sendResolvedPathRequest();
 }
 
 function resetAppPathSelectionFields() {
+  resetSelectionDerivedFields();
+  settings.launchKind = "process";
+  settings.displayName = "";
+  settings.appPath = elements.appPath().value.trim();
+  settings.uwpAppId = "";
+  settings.uwpPackageFamilyName = "";
+  settings.steamAppId = "";
+  settings.steamInstallDir = "";
+}
+
+function resetSelectionDerivedFields() {
   elements.startIn().value = "";
   elements.args().value = "";
   settings.resolvedPath = "";
   settings.scriptPath = "";
+  settings.startIn = "";
+  settings.arguments = "";
   settings.startInEdited = false;
   settings.argumentsEdited = false;
   settings.iconImage = "";
   settings.iconSource = "";
   settings.iconIndex = 0;
+  settings.iconType = "";
   settings.preferredIconSource = "";
   settings.preferredIconIndex = 0;
 }
@@ -516,7 +715,7 @@ function mergeAppCatalog(base, updates) {
 function compactAppCatalog(apps) {
   const exeTargets = new Set();
   for (const app of apps) {
-    if (!app?.path || !isExePath(app.path)) {
+    if (catalogKindForApp(app) !== "process" || !app?.path || !isExePath(app.path)) {
       continue;
     }
     exeTargets.add(appPathValueKey(app.targetPath || app.path));
@@ -524,8 +723,11 @@ function compactAppCatalog(apps) {
 
   const shortcutTargets = new Set();
   return apps.filter((app) => {
-    if (!String(app?.path || "").trim()) {
+    if (!String(app?.path || app?.id || "").trim()) {
       return false;
+    }
+    if (catalogKindForApp(app) !== "process") {
+      return true;
     }
     if (isShortcutPath(app.path) && app.targetPath && exeTargets.has(appPathValueKey(app.targetPath))) {
       return false;
@@ -543,7 +745,7 @@ function compactAppCatalog(apps) {
 
 function addMergedApp(merged, indexByKey, app) {
   app = normalizeCatalogApp(app);
-  if (!app || !app.path) {
+  if (!app || (!app.path && !app.id)) {
     return;
   }
   const keys = appIdentityKeys(app);
@@ -566,7 +768,7 @@ function addMergedApp(merged, indexByKey, app) {
 }
 
 function removeOldAppPathAlias(merged, indexByKey, keepIndex, app) {
-  if (!app?.targetPath) {
+  if (catalogKindForApp(app) !== "process" || !app?.targetPath) {
     return;
   }
   const oldKey = appPathKey(app.shortcut || app.path);
@@ -586,7 +788,7 @@ function normalizeCatalogApp(app) {
   if (!app || typeof app !== "object") {
     return app;
   }
-  if (!isShortcutPath(app.path) || !app.targetPath || !isExePath(app.targetPath)) {
+  if (catalogKindForApp(app) !== "process" || !isShortcutPath(app.path) || !app.targetPath || !isExePath(app.targetPath)) {
     return app;
   }
   return {
@@ -614,7 +816,7 @@ function mergeAppEntry(base, update) {
 
 function nonEmptyAppFields(app) {
   const out = {};
-  for (const key of ["name", "path", "targetPath", "startIn", "arguments", "iconSource", "source", "shortcut"]) {
+  for (const key of ["name", "kind", "id", "path", "targetPath", "installDir", "startIn", "arguments", "iconSource", "iconType", "source", "shortcut"]) {
     if (app[key]) {
       out[key] = app[key];
     }
@@ -626,14 +828,14 @@ function nonEmptyAppFields(app) {
 }
 
 function shouldKeepExecutablePath(base, update) {
-  if (!isExePath(base?.path) || !update?.shortcut || !update?.targetPath) {
+  if (catalogKindForApp(base) !== "process" || !isExePath(base?.path) || !update?.shortcut || !update?.targetPath) {
     return false;
   }
   return appPathValueKey(base.targetPath || base.path) === appPathValueKey(update.targetPath);
 }
 
 function shouldKeepShortcutPath(base, update) {
-  if (!isShortcutPath(base?.path) || !isShortcutPath(update?.path) || !base?.targetPath || !update?.targetPath) {
+  if (catalogKindForApp(base) !== "process" || !isShortcutPath(base?.path) || !isShortcutPath(update?.path) || !base?.targetPath || !update?.targetPath) {
     return false;
   }
   if (appPathValueKey(base.path) === appPathValueKey(update.path)) {
@@ -660,6 +862,10 @@ function appIdentityKeys(app) {
 }
 
 function appIdentityKey(app) {
+  const kind = catalogKindForApp(app);
+  if (kind !== "process" && app?.id) {
+    return `kind:${kind}:${String(app.id).toLowerCase()}`;
+  }
   if (app?.targetPath) {
     return `target:${String(app.targetPath).toLowerCase()}`;
   }
@@ -686,9 +892,14 @@ function requestNextAppIconBatch() {
     }
     requestedAppIcons.add(key);
     apps.push({
-      path: app.path,
+      kind: catalogKindForApp(app),
+      id: app.id || "",
+      path: app.path || "",
+      targetPath: app.targetPath || "",
+      installDir: app.installDir || "",
       iconSource: app.iconSource,
       iconIndex: Number.isInteger(app.iconIndex) ? app.iconIndex : 0,
+      iconType: app.iconType || "",
     });
     if (apps.length >= APP_ICON_BATCH_LIMIT) {
       break;
@@ -701,18 +912,32 @@ function requestNextAppIconBatch() {
   appIconRequestInFlight = true;
   sendToPlugin({
     event: "loadAppIcons",
+    catalogKind: activeLaunchKind(),
     apps,
   });
 }
 
 function appIconRequestKey(app) {
-  const path = String(app?.path || "").trim();
   const source = String(app?.iconSource || "").trim();
-  if (!path || !source) {
+  if (!source) {
+    return "";
+  }
+  const kind = catalogKindForApp(app);
+  const id = String(app?.id || app?.path || "").trim();
+  if (!id) {
     return "";
   }
   const index = Number.isInteger(app.iconIndex) ? app.iconIndex : 0;
-  return `${path.toLowerCase()}\u0000${source.toLowerCase()}\u0000${index}`;
+  const iconType = app.iconType || "";
+  return `${kind}\u0000${id.toLowerCase()}\u0000${source.toLowerCase()}\u0000${index}\u0000${iconType}`;
+}
+
+function catalogKindForApp(app) {
+  const kind = String(app?.kind || "").trim().toLowerCase();
+  if (kind === "uwp" || kind === "steam") {
+    return kind;
+  }
+  return "process";
 }
 
 function isExePath(path) {
@@ -725,6 +950,17 @@ function isShortcutPath(path) {
 
 function appPathValueKey(path) {
   return String(path || "").trim().toLowerCase();
+}
+
+function packageFamilyFromUWPAppID(appID) {
+  const text = String(appID || "");
+  const index = text.indexOf("!");
+  return index > 0 ? text.slice(0, index) : "";
+}
+
+function steamAppIDFromPath(path) {
+  const match = String(path || "").match(/steam:\/\/rungameid\/(\d+)/i);
+  return match ? match[1] : "";
 }
 
 function handleAppPickerKeydown(event) {
@@ -775,6 +1011,9 @@ function isEditableTarget(target) {
 
 function bindInputs() {
   elements.appPath().addEventListener("input", () => {
+    if (!isProcessAction()) {
+      return;
+    }
     resetAppPathSelectionFields();
     persistSettings();
     debounceResolve(elements.appPath().value.trim());
@@ -823,14 +1062,13 @@ function bindInputs() {
     elements.startHidden(),
     elements.useAppIcon(),
     elements.longPressToExit(),
-  ].forEach(
-    (el) =>
-      el.addEventListener("change", () => {
-        persistSettings();
-        if (el === elements.useAppIcon() && elements.appPath().value.trim()) {
-          sendResolvedPathRequest();
-        }
-      })
+  ].forEach((el) =>
+    el.addEventListener("change", () => {
+      persistSettings();
+      if (el === elements.useAppIcon() && selectedLaunchValue()) {
+        sendResolvedPathRequest();
+      }
+    })
   );
 }
 
@@ -849,7 +1087,7 @@ function connectElgatoStreamDeckSocket(
 
   propertyInspectorUUID = inPluginUUID || safeQs("pluginUUID");
   registerEvent = inRegisterEvent || safeQs("registerEvent");
-  action = safeQs("action") || "co.tcno.streamdeck.lightweightlauncher.process";
+  action = safeQs("action") || ACTIONS.process;
 
   const actionInfo = safeJsonParse(inActionInfo) || safeJsonParse(safeQs("actionInfo")) || {};
   if (actionInfo?.action) {
@@ -859,13 +1097,19 @@ function connectElgatoStreamDeckSocket(
     actionContext = actionInfo.context;
   }
 
+  applyActionMode();
+  resetCatalogState();
+
   if (actionInfo?.payload?.settings) {
     applySettings(actionInfo.payload.settings);
+  } else {
+    applySettings({});
   }
 
   const info = safeJsonParse(inInfo) || safeJsonParse(safeQs("info"));
   if (info && !action && info?.action) {
     action = info.action;
+    applyActionMode();
   }
 
   websocket = new WebSocket(`ws://127.0.0.1:${port}`);
@@ -889,6 +1133,7 @@ function safeQs(name) {
 document.addEventListener("DOMContentLoaded", () => {
   bindInputs();
   renderStatus(DEFAULT_LABEL);
+  applyActionMode();
 
   const params = new URLSearchParams(window.location.search);
   const port = params.get("port");

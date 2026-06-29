@@ -12,9 +12,13 @@ const messages = [];
 const elements = new Map();
 
 for (const id of [
+  "appFieldLabel",
   "appPath",
   "startIn",
   "arguments",
+  "browseApps",
+  "browseAppPath",
+  "browseStartIn",
   "runAsAdmin",
   "killExisting",
   "startNoActivate",
@@ -22,13 +26,28 @@ for (const id of [
   "useAppIcon",
   "longPressToExit",
   "status",
+  "appPicker",
+  "appSearch",
+  "closeAppPicker",
+  "appPickerStatus",
+  "appPickerStatusText",
+  "appList",
+  "appListEmpty",
 ]) {
   const classes = new Set();
   elements.set(id, {
     value: "",
     checked: false,
-    hidden: false,
+    hidden: id === "appPicker" || id === "appPickerStatus",
     textContent: "",
+    innerHTML: "",
+    readOnly: false,
+    placeholder: "",
+    focus() {},
+    appendChild() {},
+    setAttribute(name, value) {
+      this[name] = value;
+    },
     classList: {
       remove(...names) {
         names.forEach((name) => classes.delete(name));
@@ -53,6 +72,7 @@ const sandbox = {
   },
   document: {
     getElementById: (id) => elements.get(id),
+    querySelectorAll: (selector) => (selector === "[data-process-only]" ? [] : []),
     addEventListener() {},
   },
 };

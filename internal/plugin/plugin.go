@@ -22,6 +22,14 @@ const maxAppIconBatch = 80
 const appCandidateBatchSize = 8
 const appCatalogCacheDuration = time.Hour
 
+type longPressOperation int
+
+const (
+	longPressNone longPressOperation = iota
+	longPressKill
+	longPressOpenInstallDir
+)
+
 var (
 	defaultImageOnce sync.Once
 	defaultImageData string
@@ -147,7 +155,8 @@ func (rt *runtime) handleKeyDown(event streamDeckEvent) {
 	settings := settingsFromPayload(event.Payload)
 	state := &pressState{settings: settings}
 
-	if settings.LongPressToExit {
+	switch longPressOperationForSettings(settings) {
+	case longPressKill:
 		context := event.Context
 		state.timer = time.AfterFunc(longPressDuration, func() {
 			rt.mu.Lock()
@@ -155,6 +164,15 @@ func (rt *runtime) handleKeyDown(event streamDeckEvent) {
 			settings := state.settings
 			rt.mu.Unlock()
 			rt.kill(context, settings)
+		})
+	case longPressOpenInstallDir:
+		context := event.Context
+		state.timer = time.AfterFunc(longPressDuration, func() {
+			rt.mu.Lock()
+			state.longHandled = true
+			settings := state.settings
+			rt.mu.Unlock()
+			rt.openInstallDir(context, settings)
 		})
 	}
 
@@ -172,6 +190,16 @@ func (rt *runtime) handleKeyUp(event streamDeckEvent) {
 		return
 	}
 	rt.launch(event.Context, settings)
+}
+
+func longPressOperationForSettings(settings launcher.Settings) longPressOperation {
+	if launcher.NormalizeLaunchKind(settings.LaunchKind) == launcher.LaunchKindSteam {
+		return longPressOpenInstallDir
+	}
+	if settings.LongPressToExit {
+		return longPressKill
+	}
+	return longPressNone
 }
 
 func (rt *runtime) completePress(context string, fallback launcher.Settings) (launcher.Settings, bool) {
@@ -535,6 +563,21 @@ func (rt *runtime) kill(context string, settings launcher.Settings) {
 	}
 	if err := launcher.KillExisting(resolved); err != nil {
 		log.Printf("kill failed: %v", err)
+		rt.showAlert(context)
+		return
+	}
+	rt.showOK(context)
+}
+
+func (rt *runtime) openInstallDir(context string, settings launcher.Settings) {
+	resolved, err := launcher.ResolveSettings(settings)
+	if err != nil {
+		log.Printf("resolve install directory settings failed: %v", err)
+		rt.showAlert(context)
+		return
+	}
+	if err := launcher.OpenInstallDir(resolved); err != nil {
+		log.Printf("open install directory failed: %v", err)
 		rt.showAlert(context)
 		return
 	}

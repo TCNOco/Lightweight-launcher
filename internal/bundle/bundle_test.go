@@ -27,6 +27,8 @@ func TestManifestInstallAssets(t *testing.T) {
 		CategoryIcon string `json:"CategoryIcon"`
 		Icon         string `json:"Icon"`
 		Actions      []struct {
+			UUID   string `json:"UUID"`
+			Name   string `json:"Name"`
 			Icon   string `json:"Icon"`
 			States []struct {
 				Image string `json:"Image"`
@@ -43,19 +45,36 @@ func TestManifestInstallAssets(t *testing.T) {
 	if manifest.CategoryIcon == "" {
 		t.Fatal("manifest is missing CategoryIcon")
 	}
-	if len(manifest.Actions) != 1 || len(manifest.Actions[0].States) != 1 {
-		t.Fatalf("unexpected action/state count: %#v", manifest.Actions)
+	wantActions := map[string]string{
+		"co.tcno.streamdeck.lightweightlauncher.process": "Process Launcher",
+		"co.tcno.streamdeck.lightweightlauncher.uwp":     "Lightweight UWP",
+		"co.tcno.streamdeck.lightweightlauncher.steam":   "Lightweight Steam",
+	}
+	if len(manifest.Actions) != len(wantActions) {
+		t.Fatalf("unexpected action count: %#v", manifest.Actions)
 	}
 
 	assertPNGSize(t, root, manifest.Icon, 256, 256)
 	assertPNGSize(t, root, manifest.Icon+"@2x", 512, 512)
 	assertSVGSize(t, root, manifest.CategoryIcon, 28, 28)
 	assertSVGSize(t, root, manifest.CategoryIcon+"@2x", 56, 56)
-	assertSVGSize(t, root, manifest.Actions[0].Icon, 20, 20)
-	assertSVGSize(t, root, manifest.Actions[0].Icon+"@2x", 40, 40)
-	assertPNGSize(t, root, manifest.Actions[0].States[0].Image, 72, 72)
-	assertPNGSize(t, root, manifest.Actions[0].States[0].Image+"@2x", 144, 144)
-	assertPNGTransparentCorner(t, root, manifest.Actions[0].States[0].Image)
+	for _, action := range manifest.Actions {
+		wantName, ok := wantActions[action.UUID]
+		if !ok {
+			t.Fatalf("unexpected action UUID %q", action.UUID)
+		}
+		if action.Name != wantName {
+			t.Fatalf("action %s name = %q, want %q", action.UUID, action.Name, wantName)
+		}
+		if len(action.States) != 1 {
+			t.Fatalf("action %s state count = %d, want 1", action.UUID, len(action.States))
+		}
+		assertSVGSize(t, root, action.Icon, 20, 20)
+		assertSVGSize(t, root, action.Icon+"@2x", 40, 40)
+		assertPNGSize(t, root, action.States[0].Image, 72, 72)
+		assertPNGSize(t, root, action.States[0].Image+"@2x", 144, 144)
+		assertPNGTransparentCorner(t, root, action.States[0].Image)
+	}
 }
 
 func TestWindowsExecutableResourceScriptIncludesMetadata(t *testing.T) {

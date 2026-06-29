@@ -21,9 +21,7 @@ The property inspector accepts normal Windows paths. If you choose a shortcut or
 
 ## Demo
 
-<video src="docs/demo.mp4" controls muted playsinline></video>
-
-[Watch the demo video](docs/demo.mp4)
+<video src="https://raw.githubusercontent.com/TCNOco/Lightweight-launcher/main/docs/demo.mp4" controls muted playsinline width="822"></video>
 
 ## What It Launches
 

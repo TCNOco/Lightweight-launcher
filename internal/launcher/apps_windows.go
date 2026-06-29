@@ -13,13 +13,17 @@ const shortcutAppStreamBatchSize = 8
 
 type AppEntry struct {
 	Name       string `json:"name"`
+	Kind       string `json:"kind,omitempty"`
+	ID         string `json:"id,omitempty"`
 	Path       string `json:"path"`
 	TargetPath string `json:"targetPath,omitempty"`
+	InstallDir string `json:"installDir,omitempty"`
 	StartIn    string `json:"startIn,omitempty"`
 	Arguments  string `json:"arguments,omitempty"`
 	IconImage  string `json:"iconImage,omitempty"`
 	IconSource string `json:"iconSource,omitempty"`
 	IconIndex  int    `json:"iconIndex,omitempty"`
+	IconType   string `json:"iconType,omitempty"`
 	Source     string `json:"source,omitempty"`
 	Shortcut   string `json:"shortcut,omitempty"`
 	Resolving  bool   `json:"resolving,omitempty"`
@@ -42,6 +46,32 @@ func ListAppCandidates() []AppEntry {
 
 func StreamAppCandidates(batchSize int, emit func([]AppEntry)) []AppEntry {
 	return collectAppCandidates(batchSize, emit)
+}
+
+func StreamCatalogCandidates(kind string, batchSize int, emit func([]AppEntry)) []AppEntry {
+	switch NormalizeLaunchKind(kind) {
+	case LaunchKindProcess:
+		return StreamAppCandidates(batchSize, emit)
+	case LaunchKindUWP:
+		return StreamUWPCandidates(batchSize, emit)
+	case LaunchKindSteam:
+		return StreamSteamAppCandidates(batchSize, emit)
+	default:
+		return nil
+	}
+}
+
+func StreamCatalogIcons(kind string, apps []AppEntry, emit func(AppEntry)) []AppEntry {
+	switch NormalizeLaunchKind(kind) {
+	case LaunchKindProcess:
+		return StreamAppIcons(apps, emit)
+	case LaunchKindUWP:
+		return StreamAppIcons(apps, emit)
+	case LaunchKindSteam:
+		return StreamAppIcons(apps, emit)
+	default:
+		return nil
+	}
 }
 
 func collectAppCandidates(batchSize int, emit func([]AppEntry)) []AppEntry {
@@ -282,12 +312,16 @@ func appEntryFromCandidate(candidate appCandidate, shortcuts map[string]Shortcut
 		iconSource, iconIndex := shortcutIconSource(shortcut, targetPath)
 		return AppEntry{
 			Name:       strings.TrimSuffix(filepath.Base(candidate.Path), filepath.Ext(candidate.Path)),
+			Kind:       LaunchKindProcess,
+			ID:         targetPath,
 			Path:       targetPath,
 			TargetPath: targetPath,
+			InstallDir: normalizePath(filepath.Dir(targetPath)),
 			StartIn:    normalizePath(firstNonEmpty(shortcut.WorkingDirectory, filepath.Dir(targetPath))),
 			Arguments:  shortcut.Arguments,
 			IconSource: iconSource,
 			IconIndex:  iconIndex,
+			IconType:   IconTypeExecutable,
 			Source:     candidate.Source,
 			Shortcut:   normalizePath(candidate.Path),
 		}, true
@@ -295,10 +329,14 @@ func appEntryFromCandidate(candidate appCandidate, shortcuts map[string]Shortcut
 		path := normalizePath(candidate.Path)
 		return AppEntry{
 			Name:       strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
+			Kind:       LaunchKindProcess,
+			ID:         path,
 			Path:       path,
 			TargetPath: path,
+			InstallDir: normalizePath(filepath.Dir(path)),
 			StartIn:    normalizePath(filepath.Dir(path)),
 			IconSource: path,
+			IconType:   IconTypeExecutable,
 			Source:     candidate.Source,
 		}, path != ""
 	default:
@@ -314,12 +352,16 @@ func quickAppEntryFromPath(path, source string) (AppEntry, bool) {
 
 	entry := AppEntry{
 		Name:   strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
-		Path:   normalizePath(path),
+		Kind:   LaunchKindProcess,
+		Path:   normalizeCatalogPath(LaunchKindProcess, path),
 		Source: source,
 	}
 	if ext == ".exe" {
+		entry.ID = entry.Path
 		entry.TargetPath = entry.Path
+		entry.InstallDir = normalizePath(filepath.Dir(entry.Path))
 		entry.IconSource = entry.Path
+		entry.IconType = IconTypeExecutable
 	} else if ext == ".lnk" {
 		entry.Shortcut = entry.Path
 		entry.Resolving = true
@@ -361,7 +403,8 @@ func appEntryFromPathWithShortcuts(path, source string, shortcuts map[string]Sho
 
 	entry := AppEntry{
 		Name:   strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)),
-		Path:   normalizePath(path),
+		Kind:   LaunchKindProcess,
+		Path:   normalizeCatalogPath(LaunchKindProcess, path),
 		Source: source,
 	}
 
@@ -381,15 +424,20 @@ func appEntryFromPathWithShortcuts(path, source string, shortcuts map[string]Sho
 			return AppEntry{}, false
 		}
 		entry.TargetPath = normalizePath(shortcut.TargetPath)
+		entry.ID = entry.TargetPath
+		entry.InstallDir = normalizePath(filepath.Dir(entry.TargetPath))
 		iconSource, iconIndex = shortcutIconSource(shortcut, entry.TargetPath)
 	case ".exe":
+		entry.ID = entry.Path
 		entry.TargetPath = entry.Path
+		entry.InstallDir = normalizePath(filepath.Dir(entry.Path))
 		iconSource = entry.Path
 	}
 
 	if iconSource != "" {
 		entry.IconSource = iconSource
 		entry.IconIndex = iconIndex
+		entry.IconType = IconTypeExecutable
 	}
 
 	return entry, entry.Path != ""
@@ -410,11 +458,15 @@ func ResolveAppShortcuts(apps []AppEntry) []AppEntry {
 		iconSource, iconIndex := shortcutIconSource(shortcut, targetPath)
 		out = append(out, AppEntry{
 			Name:       app.Name,
-			Path:       normalizePath(app.Path),
+			Kind:       LaunchKindProcess,
+			ID:         targetPath,
+			Path:       normalizeCatalogPath(app.Kind, app.Path),
 			TargetPath: targetPath,
+			InstallDir: normalizePath(filepath.Dir(targetPath)),
 			Arguments:  shortcut.Arguments,
 			IconSource: iconSource,
 			IconIndex:  iconIndex,
+			IconType:   IconTypeExecutable,
 			Source:     app.Source,
 		})
 	}
@@ -451,15 +503,29 @@ func loadAppIcon(app AppEntry) (AppEntry, bool) {
 	if iconSource == "" {
 		return AppEntry{}, false
 	}
-	icon, err := ExtractAppListIconImage(iconSource, app.IconIndex)
+	var (
+		icon string
+		err  error
+	)
+	iconType := NormalizeIconType(app.IconType)
+	if iconType == IconTypeImage {
+		icon, err = LoadImageFileDataURL(iconSource)
+	} else {
+		icon, err = ExtractAppListIconImage(iconSource, app.IconIndex)
+	}
 	if err != nil {
 		return AppEntry{}, false
 	}
 	return AppEntry{
-		Path:       normalizePath(app.Path),
+		Kind:       NormalizeLaunchKind(app.Kind),
+		ID:         app.ID,
+		Path:       normalizeCatalogPath(app.Kind, app.Path),
+		TargetPath: normalizePath(app.TargetPath),
+		InstallDir: normalizePath(app.InstallDir),
 		IconImage:  icon,
 		IconSource: iconSource,
 		IconIndex:  app.IconIndex,
+		IconType:   iconType,
 	}, true
 }
 
@@ -568,6 +634,9 @@ func removeOldPathAlias(merged []AppEntry, indexByPath map[string]int, keepIndex
 }
 
 func normalizeCatalogEntry(entry AppEntry) AppEntry {
+	entry.Kind = NormalizeLaunchKind(entry.Kind)
+	entry.Path = normalizeCatalogPath(entry.Kind, entry.Path)
+	entry.InstallDir = normalizePath(entry.InstallDir)
 	if strings.EqualFold(filepath.Ext(entry.Path), ".lnk") && entry.TargetPath != "" && strings.EqualFold(filepath.Ext(entry.TargetPath), ".exe") {
 		if entry.Shortcut == "" {
 			entry.Shortcut = normalizePath(entry.Path)
@@ -577,6 +646,29 @@ func normalizeCatalogEntry(entry AppEntry) AppEntry {
 	}
 	if entry.TargetPath == "" && strings.EqualFold(filepath.Ext(entry.Path), ".exe") {
 		entry.TargetPath = normalizePath(entry.Path)
+	}
+	if entry.ID == "" && entry.Kind == LaunchKindSteam {
+		entry.ID = steamAppIDFromEntry(entry)
+	}
+	if entry.ID == "" && entry.TargetPath != "" {
+		entry.ID = entry.TargetPath
+	}
+	if entry.IconType == "" && entry.IconSource != "" {
+		if entry.Kind == LaunchKindSteam {
+			entry.IconType = IconTypeImage
+		} else {
+			entry.IconType = IconTypeExecutable
+		}
+	}
+	if entry.InstallDir == "" {
+		if entry.Kind == LaunchKindSteam {
+			entry.InstallDir = normalizePath(entry.StartIn)
+		} else if entry.TargetPath != "" {
+			entry.InstallDir = normalizePath(filepath.Dir(entry.TargetPath))
+		}
+	}
+	if entry.Kind == LaunchKindSteam && entry.Path == "" && entry.ID != "" {
+		entry.Path = SteamLaunchURI(entry.ID)
 	}
 	return entry
 }
@@ -599,7 +691,11 @@ func compactAppEntries(entries []AppEntry) []AppEntry {
 	out := entries[:0]
 	shortcutTargets := make(map[string]struct{})
 	for _, entry := range entries {
-		if strings.TrimSpace(entry.Path) == "" {
+		if strings.TrimSpace(entry.Path) == "" && strings.TrimSpace(entry.ID) == "" {
+			continue
+		}
+		if NormalizeLaunchKind(entry.Kind) != LaunchKindProcess {
+			out = append(out, entry)
 			continue
 		}
 		if strings.EqualFold(filepath.Ext(entry.Path), ".lnk") && entry.TargetPath != "" {
@@ -626,6 +722,14 @@ func appFileKey(path string) string {
 }
 
 func appIdentityKey(app AppEntry) string {
+	if NormalizeLaunchKind(app.Kind) == LaunchKindSteam {
+		if appID := steamAppIDFromEntry(app); appID != "" {
+			return "kind:" + LaunchKindSteam + ":" + strings.ToLower(appID)
+		}
+	}
+	if app.Kind != "" && app.ID != "" {
+		return "kind:" + NormalizeLaunchKind(app.Kind) + ":" + strings.ToLower(app.ID)
+	}
 	if app.TargetPath != "" {
 		return "target:" + appFileKey(app.TargetPath)
 	}
@@ -662,6 +766,9 @@ func appPathKey(path string) string {
 	if path == "" {
 		return ""
 	}
+	if strings.HasPrefix(strings.ToLower(path), steamLaunchPrefix) {
+		return "path:" + strings.ToLower(path)
+	}
 	return "path:" + strings.ToLower(filepath.Clean(path))
 }
 
@@ -669,14 +776,23 @@ func mergeAppEntry(base, update AppEntry) AppEntry {
 	keepExecutablePath := shouldKeepExecutablePath(base, update)
 	keepShortcutPath := shouldKeepShortcutPath(base, update)
 	keepPath := keepExecutablePath || keepShortcutPath
+	if update.Kind != "" {
+		base.Kind = NormalizeLaunchKind(update.Kind)
+	}
+	if update.ID != "" {
+		base.ID = update.ID
+	}
 	if update.Name != "" && (!keepPath || base.Name == "") {
 		base.Name = update.Name
 	}
 	if update.Path != "" && !keepPath {
-		base.Path = normalizePath(update.Path)
+		base.Path = normalizeCatalogPath(update.Kind, update.Path)
 	}
 	if update.TargetPath != "" {
 		base.TargetPath = normalizePath(update.TargetPath)
+	}
+	if update.InstallDir != "" {
+		base.InstallDir = normalizePath(update.InstallDir)
 	}
 	if update.StartIn != "" {
 		base.StartIn = normalizePath(update.StartIn)
@@ -690,6 +806,9 @@ func mergeAppEntry(base, update AppEntry) AppEntry {
 	if update.IconSource != "" {
 		base.IconSource = normalizePath(update.IconSource)
 		base.IconIndex = update.IconIndex
+	}
+	if update.IconType != "" {
+		base.IconType = NormalizeIconType(update.IconType)
 	}
 	if update.Source != "" && (!keepShortcutPath || base.Source == "") {
 		base.Source = update.Source

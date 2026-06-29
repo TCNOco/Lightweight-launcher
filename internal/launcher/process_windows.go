@@ -31,6 +31,9 @@ func killTargetPaths(settings Settings) (string, string, error) {
 	if target == "" {
 		return "", "", errors.New("missing kill target")
 	}
+	if settings.LaunchKind == LaunchKindUWP || isUWPShellPath(target) {
+		return "", "", errors.New("killing UWP apps is not supported")
+	}
 
 	scriptPath := normalizePath(settings.ScriptPath)
 	if scriptPath == "" && isScriptExtension(filepath.Ext(target)) {

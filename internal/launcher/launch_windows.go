@@ -26,6 +26,14 @@ var commandLineToArgvW = syscall.NewLazyDLL("shell32.dll").NewProc("CommandLineT
 var localFree = syscall.NewLazyDLL("kernel32.dll").NewProc("LocalFree")
 
 func Launch(settings Settings) error {
+	if settings.LaunchKind == LaunchKindSteam {
+		appID := steamAppIDFromSettings(settings)
+		if appID == "" {
+			return fmt.Errorf("missing Steam app id")
+		}
+		return shellExecute("open", SteamLaunchURI(appID), "", "", swShowNormal)
+	}
+
 	target := settings.ResolvedPath
 	if target == "" {
 		target = settings.AppPath
@@ -39,7 +47,7 @@ func Launch(settings Settings) error {
 	if err != nil {
 		return err
 	}
-	dir := firstNonEmpty(settings.StartIn, filepath.Dir(target))
+	dir := launchWorkingDirectory(settings, target, file)
 	scriptLaunch := isScriptLaunch(settings, target)
 	if settings.StartHidden && scriptLaunch && !settings.RunAsAdmin {
 		return createProcessNoWindow(file, params, dir)
@@ -51,6 +59,14 @@ func Launch(settings Settings) error {
 	}
 
 	return shellExecute(verb, file, params, dir, showCommand(settings, scriptLaunch))
+}
+
+func OpenInstallDir(settings Settings) error {
+	dir := installDirForSettings(settings)
+	if dir == "" {
+		return fmt.Errorf("missing install directory")
+	}
+	return shellExecute("open", dir, "", "", swShowNormal)
 }
 
 func launchCommand(target, args string) (file string, params string, err error) {
@@ -76,6 +92,13 @@ func launchCommand(target, args string) (file string, params string, err error) 
 
 func isScriptLaunch(settings Settings, target string) bool {
 	return settings.ScriptPath != "" || isScriptExtension(filepath.Ext(target))
+}
+
+func launchWorkingDirectory(settings Settings, target, file string) string {
+	if settings.LaunchKind == LaunchKindUWP || isUWPShellPath(file) {
+		return ""
+	}
+	return firstNonEmpty(settings.StartIn, filepath.Dir(target))
 }
 
 func showCommand(settings Settings, scriptLaunch bool) int {

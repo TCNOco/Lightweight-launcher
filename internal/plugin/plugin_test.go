@@ -81,6 +81,8 @@ func TestSetImageMessageTargetsActionContext(t *testing.T) {
 
 func TestResetAppPathSelectionClearsPathDerivedFields(t *testing.T) {
 	settings := resetAppPathSelection(launcher.Settings{
+		LaunchKind:          launcher.LaunchKindSteam,
+		DisplayName:         "Discord",
 		AppPath:             `C:\Users\tcno\AppData\Local\Discord\Update.exe`,
 		ResolvedPath:        `C:\Users\tcno\AppData\Local\Discord\Update.exe`,
 		ScriptPath:          `C:\Scripts\old.ahk`,
@@ -91,10 +93,18 @@ func TestResetAppPathSelectionClearsPathDerivedFields(t *testing.T) {
 		IconImage:           "data:image/png;base64,old",
 		IconSource:          `C:\Users\tcno\AppData\Local\Discord\app.ico`,
 		IconIndex:           2,
+		IconType:            launcher.IconTypeImage,
 		PreferredIconSource: `C:\Users\tcno\AppData\Local\Discord\app.ico`,
 		PreferredIconIndex:  2,
+		UWPAppID:            "package!app",
+		UWPPackageFamily:    "package",
+		SteamAppID:          "570",
+		SteamInstallDir:     `A:\SteamLibrary\steamapps\common\dota 2 beta`,
 	}, `C:\Users\tcno\Downloads\files\center.ahk`)
 
+	if settings.LaunchKind != launcher.LaunchKindProcess || settings.DisplayName != "" {
+		t.Fatalf("typed launch fields were not reset: %#v", settings)
+	}
 	if settings.AppPath != `C:\Users\tcno\Downloads\files\center.ahk` {
 		t.Fatalf("app path = %q", settings.AppPath)
 	}
@@ -107,8 +117,45 @@ func TestResetAppPathSelectionClearsPathDerivedFields(t *testing.T) {
 	if settings.StartInEdited || settings.ArgumentsEdited {
 		t.Fatalf("edited flags were not cleared: %#v", settings)
 	}
-	if settings.IconImage != "" || settings.IconSource != "" || settings.IconIndex != 0 ||
+	if settings.IconImage != "" || settings.IconSource != "" || settings.IconIndex != 0 || settings.IconType != "" ||
 		settings.PreferredIconSource != "" || settings.PreferredIconIndex != 0 {
 		t.Fatalf("icon fields were not cleared: %#v", settings)
+	}
+	if settings.UWPAppID != "" || settings.UWPPackageFamily != "" || settings.SteamAppID != "" || settings.SteamInstallDir != "" {
+		t.Fatalf("typed app fields were not cleared: %#v", settings)
+	}
+}
+
+func TestCatalogCacheIsIsolatedByLaunchKind(t *testing.T) {
+	rt := &runtime{
+		presses:   map[string]*pressState{},
+		catalogs:  map[string]*catalogState{},
+		iconCache: map[string]launcher.AppEntry{},
+	}
+
+	processApps := rt.mergeAppCatalog(launcher.LaunchKindProcess, []launcher.AppEntry{
+		{Name: "Notepad", Kind: launcher.LaunchKindProcess, Path: `C:\Windows\System32\notepad.exe`, TargetPath: `C:\Windows\System32\notepad.exe`},
+	}, nil, true)
+	uwpApps := rt.mergeAppCatalog(launcher.LaunchKindUWP, []launcher.AppEntry{
+		{Name: "Settings", Kind: launcher.LaunchKindUWP, ID: "windows.immersivecontrolpanel_cw5n1h2txyewy!app"},
+	}, nil, true)
+
+	if len(processApps) != 1 || processApps[0].Name != "Notepad" {
+		t.Fatalf("process catalog = %#v", processApps)
+	}
+	if len(uwpApps) != 1 || uwpApps[0].Name != "Settings" {
+		t.Fatalf("uwp catalog = %#v", uwpApps)
+	}
+
+	processSnapshot, _, processDone, _ := rt.catalogSnapshot(launcher.LaunchKindProcess)
+	uwpSnapshot, _, uwpDone, _ := rt.catalogSnapshot(launcher.LaunchKindUWP)
+	if !processDone || !uwpDone {
+		t.Fatalf("catalog done flags were not isolated: process=%v uwp=%v", processDone, uwpDone)
+	}
+	if len(processSnapshot) != 1 || processSnapshot[0].Name != "Notepad" {
+		t.Fatalf("process snapshot = %#v", processSnapshot)
+	}
+	if len(uwpSnapshot) != 1 || uwpSnapshot[0].Name != "Settings" {
+		t.Fatalf("uwp snapshot = %#v", uwpSnapshot)
 	}
 }

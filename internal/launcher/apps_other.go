@@ -6,13 +6,17 @@ import "errors"
 
 type AppEntry struct {
 	Name       string `json:"name"`
+	Kind       string `json:"kind,omitempty"`
+	ID         string `json:"id,omitempty"`
 	Path       string `json:"path"`
 	TargetPath string `json:"targetPath,omitempty"`
+	InstallDir string `json:"installDir,omitempty"`
 	StartIn    string `json:"startIn,omitempty"`
 	Arguments  string `json:"arguments,omitempty"`
 	IconImage  string `json:"iconImage,omitempty"`
 	IconSource string `json:"iconSource,omitempty"`
 	IconIndex  int    `json:"iconIndex,omitempty"`
+	IconType   string `json:"iconType,omitempty"`
 	Source     string `json:"source,omitempty"`
 	Shortcut   string `json:"shortcut,omitempty"`
 	Resolving  bool   `json:"resolving,omitempty"`
@@ -35,6 +39,14 @@ func ListAppCandidates() []AppEntry {
 }
 
 func StreamAppCandidates(_ int, _ func([]AppEntry)) []AppEntry {
+	return nil
+}
+
+func StreamCatalogCandidates(_ string, _ int, _ func([]AppEntry)) []AppEntry {
+	return nil
+}
+
+func StreamCatalogIcons(_ string, _ []AppEntry, _ func(AppEntry)) []AppEntry {
 	return nil
 }
 

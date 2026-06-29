@@ -277,6 +277,25 @@ func TestMergeAppEntriesSkipsShortcutWhenTargetExecutableIsListed(t *testing.T) 
 	}
 }
 
+func TestMergeAppEntriesKeepsTypedEntriesByKindAndID(t *testing.T) {
+	base := []AppEntry{
+		{Name: "Settings", Kind: LaunchKindUWP, ID: "windows.immersivecontrolpanel_cw5n1h2txyewy!app", IconSource: `C:\Apps\settings.png`, IconType: IconTypeImage},
+		{Name: "Dota 2", Kind: LaunchKindSteam, ID: "570", InstallDir: `A:\SteamLibrary\steamapps\common\dota 2 beta`},
+	}
+	updates := []AppEntry{
+		{Name: "Settings", Kind: LaunchKindUWP, ID: "windows.immersivecontrolpanel_cw5n1h2txyewy!app", IconImage: "data:image/png;base64,AA==", IconSource: `C:\Apps\settings.png`, IconType: IconTypeImage},
+	}
+
+	merged := MergeAppEntries(base, updates)
+	if len(merged) != 2 {
+		t.Fatalf("merged count = %d, want 2: %#v", len(merged), merged)
+	}
+	settings := merged[1]
+	if settings.Kind != LaunchKindUWP || settings.ID == "" || settings.IconImage == "" {
+		t.Fatalf("typed UWP entry was not merged by kind/id: %#v", merged)
+	}
+}
+
 func findTestApp(apps []AppEntry, path string) AppEntry {
 	for _, app := range apps {
 		if filepath.Clean(app.Path) == filepath.Clean(path) {

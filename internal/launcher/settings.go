@@ -1,6 +1,17 @@
 package launcher
 
+const (
+	LaunchKindProcess = "process"
+	LaunchKindUWP     = "uwp"
+	LaunchKindSteam   = "steam"
+
+	IconTypeExecutable = "executable"
+	IconTypeImage      = "image"
+)
+
 type Settings struct {
+	LaunchKind          string `json:"launchKind,omitempty"`
+	DisplayName         string `json:"displayName,omitempty"`
 	AppPath             string `json:"appPath,omitempty"`
 	ResolvedPath        string `json:"resolvedPath,omitempty"`
 	ScriptPath          string `json:"scriptPath,omitempty"`
@@ -14,15 +25,38 @@ type Settings struct {
 	IconImage           string `json:"iconImage,omitempty"`
 	IconSource          string `json:"iconSource,omitempty"`
 	IconIndex           int    `json:"iconIndex,omitempty"`
+	IconType            string `json:"iconType,omitempty"`
 	PreferredIconSource string `json:"preferredIconSource,omitempty"`
 	PreferredIconIndex  int    `json:"preferredIconIndex,omitempty"`
 	LongPressToExit     bool   `json:"longPressToExit,omitempty"`
 	StartInEdited       bool   `json:"startInEdited,omitempty"`
 	ArgumentsEdited     bool   `json:"argumentsEdited,omitempty"`
+	UWPAppID            string `json:"uwpAppId,omitempty"`
+	UWPPackageFamily    string `json:"uwpPackageFamilyName,omitempty"`
+	SteamAppID          string `json:"steamAppId,omitempty"`
+	SteamInstallDir     string `json:"steamInstallDir,omitempty"`
 }
 
 func (settings Settings) AppIconEnabled() bool {
 	return settings.UseAppIcon == nil || *settings.UseAppIcon
+}
+
+func NormalizeLaunchKind(kind string) string {
+	switch kind {
+	case LaunchKindUWP, LaunchKindSteam:
+		return kind
+	default:
+		return LaunchKindProcess
+	}
+}
+
+func NormalizeIconType(iconType string) string {
+	switch iconType {
+	case IconTypeImage:
+		return IconTypeImage
+	default:
+		return IconTypeExecutable
+	}
 }
 
 func defaultEnabledAppIcon() *bool {

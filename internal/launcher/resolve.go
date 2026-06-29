@@ -19,14 +19,52 @@ var supportedExtensions = map[string]bool{
 }
 
 func ResolveSettings(settings Settings) (Settings, error) {
+	settings.LaunchKind = NormalizeLaunchKind(settings.LaunchKind)
 	if settings.UseAppIcon == nil {
 		settings.UseAppIcon = defaultEnabledAppIcon()
 	}
+	if settings.LaunchKind == LaunchKindSteam {
+		return resolveSteamSettings(settings)
+	}
 
 	previousScriptPath := settings.ScriptPath
-	appPath := normalizePath(settings.AppPath)
+	appPath := strings.TrimSpace(settings.AppPath)
+	if settings.LaunchKind == LaunchKindUWP && appPath == "" {
+		appPath = uwpShellPath(settings.UWPAppID)
+	}
+	appPath = normalizePath(appPath)
 	if appPath == "" {
 		return settings, errors.New("choose an app, shortcut, or script path")
+	}
+
+	if settings.LaunchKind == LaunchKindUWP || isUWPShellPath(appPath) {
+		settings.LaunchKind = LaunchKindUWP
+		settings.ScriptPath = ""
+		if previousScriptPath != "" && !settings.ArgumentsEdited {
+			settings.Arguments = ""
+		}
+
+		appID := firstNonEmpty(strings.TrimSpace(settings.UWPAppID), uwpAppIDFromShellPath(appPath))
+		if appID == "" {
+			return settings, errors.New("choose a UWP app")
+		}
+
+		settings.UWPAppID = appID
+		if settings.UWPPackageFamily == "" {
+			settings.UWPPackageFamily = uwpPackageFamilyFromAppID(appID)
+		}
+		settings.AppPath = uwpShellPath(appID)
+		settings.ResolvedPath = settings.AppPath
+		if !settings.StartInEdited {
+			settings.StartIn = ""
+		}
+
+		iconSource := normalizePath(settings.PreferredIconSource)
+		iconIndex := 0
+		if iconSource != "" {
+			iconIndex = settings.PreferredIconIndex
+		}
+		return resolveIconSettings(settings, iconSource, iconIndex, IconTypeImage), nil
 	}
 
 	ext := strings.ToLower(filepath.Ext(appPath))
@@ -60,7 +98,7 @@ func ResolveSettings(settings Settings) (Settings, error) {
 				return settings, err
 			}
 		}
-		return resolveIconSettings(settings, iconSource, iconIndex), nil
+		return resolveIconSettings(settings, iconSource, iconIndex, iconTypeForPath(iconSource)), nil
 	}
 
 	if isScriptExtension(ext) {
@@ -72,7 +110,7 @@ func ResolveSettings(settings Settings) (Settings, error) {
 		if err != nil {
 			return settings, err
 		}
-		return resolveIconSettings(settings, "", 0), nil
+		return resolveIconSettings(settings, "", 0, ""), nil
 	}
 
 	settings.ResolvedPath = appPath
@@ -102,7 +140,7 @@ func ResolveSettings(settings Settings) (Settings, error) {
 	if settings.PreferredIconSource != "" && samePath(iconSource, settings.PreferredIconSource) {
 		iconIndex = settings.PreferredIconIndex
 	}
-	return resolveIconSettings(settings, iconSource, iconIndex), nil
+	return resolveIconSettings(settings, iconSource, iconIndex, iconTypeForPath(iconSource)), nil
 }
 
 func resolveScriptSettings(settings Settings, ext, scriptPath, scriptArgs string) (Settings, error) {
@@ -313,6 +351,12 @@ func normalizePath(path string) string {
 	if path == "" {
 		return ""
 	}
+	if isUWPShellPath(path) {
+		return filepath.Clean(path)
+	}
+	if strings.HasPrefix(strings.ToLower(path), steamLaunchPrefix) {
+		return strings.ToLower(path)
+	}
 	if abs, err := filepath.Abs(path); err == nil {
 		return filepath.Clean(abs)
 	}
@@ -328,40 +372,67 @@ func firstNonEmpty(values ...string) string {
 	return ""
 }
 
-func resolveIconSettings(settings Settings, iconSource string, iconIndex int) Settings {
+func resolveIconSettings(settings Settings, iconSource string, iconIndex int, iconType string) Settings {
 	if !settings.AppIconEnabled() {
 		settings.IconImage = ""
 		settings.IconSource = ""
 		settings.IconIndex = 0
+		settings.IconType = ""
 		return settings
 	}
 
 	settings.UseAppIcon = defaultEnabledAppIcon()
 	iconSource = normalizePath(iconSource)
+	iconType = NormalizeIconType(iconType)
 	if iconSource == "" {
 		settings.IconImage = ""
 		settings.IconSource = ""
 		settings.IconIndex = 0
+		settings.IconType = ""
 		return settings
 	}
 
-	if settings.IconImage != "" && samePath(settings.IconSource, iconSource) && settings.IconIndex == iconIndex {
+	if settings.IconImage != "" && samePath(settings.IconSource, iconSource) && settings.IconIndex == iconIndex && NormalizeIconType(settings.IconType) == iconType {
 		settings.IconSource = iconSource
+		settings.IconType = iconType
 		return settings
 	}
 
-	image, err := ExtractIconImage(iconSource, iconIndex)
+	var (
+		image string
+		err   error
+	)
+	if iconType == IconTypeImage {
+		image, err = LoadImageFileDataURL(iconSource)
+	} else {
+		image, err = ExtractIconImage(iconSource, iconIndex)
+	}
 	if err != nil {
 		settings.IconImage = ""
 		settings.IconSource = ""
 		settings.IconIndex = 0
+		settings.IconType = ""
 		return settings
 	}
 
 	settings.IconImage = image
 	settings.IconSource = iconSource
 	settings.IconIndex = iconIndex
+	settings.IconType = iconType
 	return settings
+}
+
+func resolveIconSettingsWithType(settings Settings, iconSource string, iconIndex int, iconType string) Settings {
+	return resolveIconSettings(settings, iconSource, iconIndex, iconType)
+}
+
+func iconTypeForPath(path string) string {
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(path))) {
+	case ".png", ".jpg", ".jpeg":
+		return IconTypeImage
+	default:
+		return IconTypeExecutable
+	}
 }
 
 func shortcutIconSource(shortcut Shortcut, fallbackTarget string) (string, int) {

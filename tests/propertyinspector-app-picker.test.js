@@ -207,6 +207,7 @@ assert.strictEqual(messages[0].event, "setSettings");
 assert.strictEqual(messages[0].payload.appPath, sandbox.selectedApp.path);
 assert.strictEqual(messages[0].payload.preferredIconSource, sandbox.selectedApp.iconSource);
 assert.strictEqual(messages[0].payload.iconSource, sandbox.selectedApp.iconSource);
+assert.strictEqual(messages[0].payload.iconImage, "");
 assert.strictEqual(messages[0].payload.startIn, sandbox.selectedApp.startIn);
 assert.strictEqual(messages[0].payload.arguments, sandbox.selectedApp.arguments);
 messages.length = 0;
@@ -252,7 +253,7 @@ assert.strictEqual(messages[0].payload.appPath, sandbox.selectedUWP.path);
 assert.strictEqual(messages[0].payload.startIn, "");
 assert.strictEqual(messages[0].payload.arguments, "");
 assert.strictEqual(messages[0].payload.iconType, "image");
-assert.strictEqual(messages[0].payload.iconImage, sandbox.selectedUWP.iconImage);
+assert.strictEqual(messages[0].payload.iconImage, "");
 assert.strictEqual(messages[1].payload.catalogKind, "uwp");
 messages.length = 0;
 
@@ -285,7 +286,7 @@ assert.strictEqual(messages[0].payload.appPath, "steam://rungameid/70");
 assert.strictEqual(messages[0].payload.startIn, sandbox.selectedSteam.installDir);
 assert.strictEqual(messages[0].payload.arguments, "");
 assert.strictEqual(messages[0].payload.iconType, "image");
-assert.strictEqual(messages[0].payload.iconImage, sandbox.selectedSteam.iconImage);
+assert.strictEqual(messages[0].payload.iconImage, "");
 assert.strictEqual(messages[1].payload.catalogKind, "steam");
 messages.length = 0;
 
@@ -333,6 +334,8 @@ vm.runInContext(
 assert.strictEqual(messages[0].event, "setSettings");
 assert.strictEqual(messages[0].payload.launchSteps[0].settings.appPath, sandbox.selectedApp.path);
 assert.strictEqual(messages[0].payload.launchSteps[0].settings.arguments, sandbox.selectedApp.arguments);
+assert.strictEqual(messages[0].payload.launchSteps[0].settings.iconImage, "");
+assert.strictEqual(messages[0].payload.launchSteps[0].settings.preferredIconSource, sandbox.selectedApp.iconSource);
 assert.strictEqual(messages[1].payload.event, "resolvePath");
 assert.strictEqual(messages[1].payload.settings.launchKind, "multi");
 messages.length = 0;

@@ -244,6 +244,32 @@ func TestResolveSettingsUsesPreferredIconSourceForExecutable(t *testing.T) {
 	}
 }
 
+func TestDefaultIconSourceForPathIncludesScripts(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"app.exe", "script.ps1", "script.bat", "script.cmd", "script.ahk"} {
+		path := filepath.Join(dir, name)
+		source := defaultIconSourceForPath(path)
+		if !samePath(source, path) {
+			t.Fatalf("default icon source for %s = %q", name, source)
+		}
+	}
+
+	if source := defaultIconSourceForPath(filepath.Join(dir, "readme.txt")); source != "" {
+		t.Fatalf("txt icon source = %q", source)
+	}
+}
+
+func TestShortcutIconSourceFallsBackToScriptTarget(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "script.ps1")
+	source, index := shortcutIconSource(Shortcut{}, target)
+	if !samePath(source, target) {
+		t.Fatalf("shortcut icon source = %q", source)
+	}
+	if index != 0 {
+		t.Fatalf("shortcut icon index = %d", index)
+	}
+}
+
 func TestParseIconLocation(t *testing.T) {
 	path, index, ok := parseIconLocation(`"%SystemRoot%\System32\shell32.dll",42`)
 	if !ok {

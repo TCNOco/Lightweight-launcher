@@ -121,7 +121,8 @@ func ResolveSettings(settings Settings) (Settings, error) {
 		if err != nil {
 			return settings, err
 		}
-		return resolveIconSettings(settings, "", 0, ""), nil
+		iconSource, iconIndex := iconSourceForPath(settings, appPath)
+		return resolveIconSettings(settings, iconSource, iconIndex, iconTypeForPath(iconSource)), nil
 	}
 
 	settings.ResolvedPath = appPath
@@ -133,12 +134,9 @@ func ResolveSettings(settings Settings) (Settings, error) {
 			settings.Arguments = ""
 		}
 	}
-	iconSource := ""
-	if strings.EqualFold(ext, ".exe") && settings.ScriptPath == "" {
-		iconSource = appPath
-		if settings.PreferredIconSource != "" {
-			iconSource = settings.PreferredIconSource
-		}
+	iconSourcePath := appPath
+	if settings.ScriptPath != "" {
+		iconSourcePath = settings.ScriptPath
 	}
 	if !settings.StartInEdited {
 		if settings.ScriptPath != "" {
@@ -147,10 +145,7 @@ func ResolveSettings(settings Settings) (Settings, error) {
 			settings.StartIn = filepath.Dir(appPath)
 		}
 	}
-	iconIndex := 0
-	if settings.PreferredIconSource != "" && samePath(iconSource, settings.PreferredIconSource) {
-		iconIndex = settings.PreferredIconIndex
-	}
+	iconSource, iconIndex := iconSourceForPath(settings, iconSourcePath)
 	return resolveIconSettings(settings, iconSource, iconIndex, iconTypeForPath(iconSource)), nil
 }
 
@@ -547,7 +542,7 @@ func resolveIconSettings(settings Settings, iconSource string, iconIndex int, ic
 		return settings
 	}
 
-	if settings.IconImage != "" && samePath(settings.IconSource, iconSource) && settings.IconIndex == iconIndex && NormalizeIconType(settings.IconType) == iconType {
+	if reusableIconImage(settings, iconSource, iconIndex, iconType) {
 		settings.IconSource = iconSource
 		settings.IconType = iconType
 		return settings
@@ -581,6 +576,21 @@ func resolveIconSettingsWithType(settings Settings, iconSource string, iconIndex
 	return resolveIconSettings(settings, iconSource, iconIndex, iconType)
 }
 
+func reusableIconImage(settings Settings, iconSource string, iconIndex int, iconType string) bool {
+	if settings.IconImage == "" || !samePath(settings.IconSource, iconSource) || settings.IconIndex != iconIndex || NormalizeIconType(settings.IconType) != iconType {
+		return false
+	}
+	if iconType != IconTypeExecutable {
+		return true
+	}
+
+	width, height, ok := imageDataURLSize(settings.IconImage)
+	if !ok {
+		return false
+	}
+	return width >= streamDeckIconSize && height >= streamDeckIconSize
+}
+
 func iconTypeForPath(path string) string {
 	switch strings.ToLower(filepath.Ext(strings.TrimSpace(path))) {
 	case ".png", ".jpg", ".jpeg":
@@ -590,12 +600,31 @@ func iconTypeForPath(path string) string {
 	}
 }
 
+func iconSourceForPath(settings Settings, fallbackPath string) (string, int) {
+	if settings.PreferredIconSource != "" {
+		return settings.PreferredIconSource, settings.PreferredIconIndex
+	}
+	return defaultIconSourceForPath(fallbackPath), 0
+}
+
+func defaultIconSourceForPath(path string) string {
+	path = normalizePath(path)
+	if path == "" {
+		return ""
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	if strings.EqualFold(ext, ".exe") || isScriptExtension(ext) {
+		return path
+	}
+	return ""
+}
+
 func shortcutIconSource(shortcut Shortcut, fallbackTarget string) (string, int) {
 	if path, index, ok := parseIconLocation(shortcut.IconLocation); ok {
 		return path, index
 	}
-	if strings.EqualFold(filepath.Ext(fallbackTarget), ".exe") {
-		return fallbackTarget, 0
+	if source := defaultIconSourceForPath(fallbackTarget); source != "" {
+		return source, 0
 	}
 	return "", 0
 }

@@ -6,8 +6,14 @@ import (
 	"image"
 	"image/png"
 	"os"
+	"strings"
 
 	_ "image/jpeg"
+)
+
+const (
+	streamDeckIconSize = 144
+	pngDataURLPrefix   = "data:image/png;base64,"
 )
 
 func LoadImageFileDataURL(path string) (string, error) {
@@ -26,5 +32,21 @@ func LoadImageFileDataURL(path string) (string, error) {
 	if err := png.Encode(&buf, img); err != nil {
 		return "", err
 	}
-	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+	return pngDataURLPrefix + base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+}
+
+func imageDataURLSize(value string) (int, int, bool) {
+	if !strings.HasPrefix(value, pngDataURLPrefix) {
+		return 0, 0, false
+	}
+
+	data, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(value, pngDataURLPrefix))
+	if err != nil {
+		return 0, 0, false
+	}
+	config, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return 0, 0, false
+	}
+	return config.Width, config.Height, true
 }

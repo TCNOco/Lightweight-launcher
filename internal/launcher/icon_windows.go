@@ -8,21 +8,26 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"os"
 	"syscall"
 	"unsafe"
 )
 
 const (
-	streamDeckIconSize = 144
-	appListIconSize    = 32
-	biRGB              = 0
-	dibRGBColors       = 0
-	diNormal           = 0x0003
+	appListIconSize     = 32
+	biRGB               = 0
+	dibRGBColors        = 0
+	diNormal            = 0x0003
+	fileAttributeNormal = 0x00000080
+	shgfiIcon           = 0x000000100
+	shgfiLargeIcon      = 0x000000000
+	shgfiUseFileAttrs   = 0x000000010
 )
 
 var (
 	iconUser32           = syscall.NewLazyDLL("user32.dll")
 	iconGDI32            = syscall.NewLazyDLL("gdi32.dll")
+	iconShell32          = syscall.NewLazyDLL("shell32.dll")
 	privateExtractIconsW = iconUser32.NewProc("PrivateExtractIconsW")
 	destroyIcon          = iconUser32.NewProc("DestroyIcon")
 	drawIconEx           = iconUser32.NewProc("DrawIconEx")
@@ -31,6 +36,7 @@ var (
 	createDIBSection     = iconGDI32.NewProc("CreateDIBSection")
 	selectObject         = iconGDI32.NewProc("SelectObject")
 	deleteObject         = iconGDI32.NewProc("DeleteObject")
+	shGetFileInfoW       = iconShell32.NewProc("SHGetFileInfoW")
 )
 
 type bitmapInfoHeader struct {
@@ -50,6 +56,14 @@ type bitmapInfoHeader struct {
 type bitmapInfo struct {
 	Header bitmapInfoHeader
 	Colors [1]uint32
+}
+
+type shFileInfo struct {
+	HIcon         uintptr
+	IIcon         int32
+	DwAttributes  uint32
+	SzDisplayName [260]uint16
+	SzTypeName    [80]uint16
 }
 
 func ExtractIconImage(path string, index int) (string, error) {
@@ -80,6 +94,22 @@ func ExtractIconImageSize(path string, index, size int) (string, error) {
 }
 
 func extractIcon(path string, index, size int) (uintptr, error) {
+	hicon, err := extractEmbeddedIcon(path, index, size)
+	if err == nil {
+		return hicon, nil
+	}
+	if index != 0 {
+		return 0, err
+	}
+
+	associated, associatedErr := extractAssociatedIcon(path)
+	if associatedErr == nil {
+		return associated, nil
+	}
+	return 0, err
+}
+
+func extractEmbeddedIcon(path string, index, size int) (uintptr, error) {
 	ptr, err := syscall.UTF16PtrFromString(path)
 	if err != nil {
 		return 0, err
@@ -104,6 +134,36 @@ func extractIcon(path string, index, size int) (uintptr, error) {
 		return 0, fmt.Errorf("no icon found in %s", path)
 	}
 	return hicon, nil
+}
+
+func extractAssociatedIcon(path string) (uintptr, error) {
+	ptr, err := syscall.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, err
+	}
+
+	attributes := uint32(0)
+	flags := uint32(shgfiIcon | shgfiLargeIcon)
+	if _, err := os.Stat(path); err != nil {
+		attributes = fileAttributeNormal
+		flags |= shgfiUseFileAttrs
+	}
+
+	var info shFileInfo
+	ret, _, callErr := shGetFileInfoW.Call(
+		uintptr(unsafe.Pointer(ptr)),
+		uintptr(attributes),
+		uintptr(unsafe.Pointer(&info)),
+		uintptr(unsafe.Sizeof(info)),
+		uintptr(flags),
+	)
+	if ret == 0 || info.HIcon == 0 {
+		if callErr != syscall.Errno(0) {
+			return 0, callErr
+		}
+		return 0, fmt.Errorf("no associated icon found for %s", path)
+	}
+	return info.HIcon, nil
 }
 
 func iconToImage(hicon uintptr, size int) (*image.RGBA, error) {

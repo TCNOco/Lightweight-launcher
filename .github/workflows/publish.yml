@@ -1,0 +1,85 @@
+name: Build and publish
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish latest release
+    runs-on: windows-latest
+    if: >
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository == 'TCNOco/Lightweight-launcher'
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build plugin package
+        shell: pwsh
+        run: .\scripts\build-plugin.ps1
+
+      - name: Read manifest metadata
+        id: meta
+        shell: pwsh
+        run: |
+          $manifestPath = "co.tcno.streamdeck.lightweightlauncher.sdPlugin\manifest.json"
+          $manifest = Get-Content -Raw $manifestPath | ConvertFrom-Json
+          "version=$($manifest.Version)" >> $env:GITHUB_OUTPUT
+          "tag=v$($manifest.Version)" >> $env:GITHUB_OUTPUT
+          "name=$($manifest.Name)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LightweightLauncher-${{ steps.meta.outputs.version }}
+          path: |
+            dist/LightweightLauncher.streamDeckPlugin
+            co.tcno.streamdeck.lightweightlauncher.sdPlugin/bin/lightweight-launcher.exe
+          if-no-files-found: error
+
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          TITLE: ${{ steps.meta.outputs.name }} ${{ steps.meta.outputs.version }}
+          PACKAGE: dist\LightweightLauncher.streamDeckPlugin
+        run: |
+          if (-not (Test-Path -LiteralPath $env:PACKAGE)) {
+              throw "Package not found: $env:PACKAGE"
+          }
+
+          $notes = "Built from $env:GITHUB_SHA."
+          gh release view $env:TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+              gh release upload $env:TAG $env:PACKAGE --repo $env:GITHUB_REPOSITORY --clobber
+              gh release edit $env:TAG --repo $env:GITHUB_REPOSITORY --title $env:TITLE --notes $notes --latest
+          } else {
+              gh release create $env:TAG $env:PACKAGE --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title $env:TITLE --notes $notes --latest
+          }

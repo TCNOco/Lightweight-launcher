@@ -731,7 +731,7 @@ function selectCatalogApp(app) {
   settings.resolvedPath = app.targetPath || app.path || "";
   settings.startIn = app.startIn || "";
   settings.arguments = app.arguments || "";
-  settings.iconImage = app.iconImage || "";
+  settings.iconImage = "";
   settings.iconSource = app.iconSource || "";
   settings.iconIndex = Number.isInteger(app.iconIndex) ? app.iconIndex : 0;
   settings.iconType = app.iconType || "";
@@ -1232,7 +1232,7 @@ function stepSettingsFromCatalogApp(kind, app) {
   next.resolvedPath = app.targetPath || app.path || "";
   next.startIn = app.startIn || "";
   next.arguments = app.arguments || "";
-  next.iconImage = app.iconImage || "";
+  next.iconImage = "";
   next.iconSource = app.iconSource || "";
   next.iconIndex = Number.isInteger(app.iconIndex) ? app.iconIndex : 0;
   next.iconType = app.iconType || "";

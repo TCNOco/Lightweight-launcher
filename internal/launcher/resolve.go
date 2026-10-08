@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -126,7 +125,7 @@ func ResolveSettings(settings Settings) (Settings, error) {
 	}
 
 	settings.ResolvedPath = appPath
-	if isScriptHostPath(appPath) && settings.ScriptPath != "" {
+	if isScriptHostPath(appPath, settings.ScriptPath, settings.Arguments) && settings.ScriptPath != "" {
 		settings.ScriptPath = normalizePath(settings.ScriptPath)
 	} else {
 		settings.ScriptPath = ""
@@ -229,7 +228,14 @@ func resolveCommandSettings(settings Settings) (Settings, error) {
 
 func resolveScriptSettings(settings Settings, ext, scriptPath, scriptArgs string) (Settings, error) {
 	scriptPath = normalizePath(scriptPath)
-	hostPath, err := scriptHostPath(ext, scriptPath)
+	var hostPath, arguments string
+	var err error
+	if strings.EqualFold(ext, ".ahk") {
+		hostPath, arguments, err = associatedScriptCommand(scriptPath, scriptArgs)
+	} else {
+		hostPath, err = scriptHostPath(ext, scriptPath)
+		arguments = scriptHostArguments(ext, scriptPath, scriptArgs)
+	}
 	if err != nil {
 		return settings, err
 	}
@@ -237,7 +243,7 @@ func resolveScriptSettings(settings Settings, ext, scriptPath, scriptArgs string
 	settings.ScriptPath = scriptPath
 	settings.AppPath = hostPath
 	settings.ResolvedPath = settings.AppPath
-	settings.Arguments = scriptHostArguments(ext, scriptPath, scriptArgs)
+	settings.Arguments = arguments
 	if !settings.StartInEdited {
 		settings.StartIn = filepath.Dir(scriptPath)
 	}
@@ -259,8 +265,6 @@ func scriptHostPath(ext, scriptPath string) (string, error) {
 		return powershellHostPath(), nil
 	case ".bat", ".cmd":
 		return commandPromptHostPath(), nil
-	case ".ahk":
-		return autoHotkeyHostPath(scriptPath)
 	default:
 		return "", errors.New("unsupported script file type: " + ext)
 	}
@@ -289,125 +293,14 @@ func windowsRoot() string {
 	return firstNonEmpty(os.Getenv("SystemRoot"), os.Getenv("WINDIR"), `C:\Windows`)
 }
 
-func isScriptHostPath(path string) bool {
+func isScriptHostPath(path, scriptPath, args string) bool {
 	switch strings.ToLower(filepath.Base(path)) {
-	case "autohotkey.exe", "autohotkey64.exe", "autohotkey32.exe", "autohotkeyu64.exe", "autohotkeyu32.exe",
-		"autohotkeya32.exe", "autohotkeyux.exe", "cmd.exe", "powershell.exe", "pwsh.exe":
+	case "cmd.exe", "powershell.exe", "pwsh.exe":
 		return true
 	default:
-		return false
+		return strings.EqualFold(filepath.Ext(path), ".exe") &&
+			strings.EqualFold(filepath.Ext(scriptPath), ".ahk") && hasScriptArgument(args, scriptPath)
 	}
-}
-
-func autoHotkeyHostPath(scriptPath string) (string, error) {
-	version := autoHotkeyScriptVersion(scriptPath)
-	path := firstExistingFile(autoHotkeyExecutableCandidates(version)...)
-	if path == "" {
-		versionText := ""
-		if version != "" {
-			versionText = " " + version
-		}
-		return "", errors.New("AutoHotkey" + versionText + " executable was not found")
-	}
-	return path, nil
-}
-
-func autoHotkeyScriptVersion(scriptPath string) string {
-	data, err := os.ReadFile(scriptPath)
-	if err != nil {
-		return ""
-	}
-	text := strings.ToLower(string(data))
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "#requires") || !strings.Contains(line, "autohotkey") {
-			continue
-		}
-		if strings.Contains(line, "v2") || strings.Contains(line, " 2") || strings.Contains(line, ">=2") {
-			return "v2"
-		}
-		if strings.Contains(line, "v1") || strings.Contains(line, " 1") || strings.Contains(line, ">=1") {
-			return "v1"
-		}
-	}
-	return ""
-}
-
-func autoHotkeyExecutableCandidates(version string) []string {
-	roots := autoHotkeyInstallRoots()
-	var candidates []string
-	addVersionCandidates := func(version string) {
-		for _, root := range roots {
-			switch version {
-			case "v2":
-				candidates = append(candidates,
-					filepath.Join(root, "v2", "AutoHotkey64.exe"),
-					filepath.Join(root, "v2", "AutoHotkey32.exe"),
-					filepath.Join(root, "v2", "AutoHotkey.exe"),
-				)
-			case "v1":
-				candidates = append(candidates,
-					filepath.Join(root, "v1.1", "AutoHotkeyU64.exe"),
-					filepath.Join(root, "v1.1", "AutoHotkeyU32.exe"),
-					filepath.Join(root, "v1.1", "AutoHotkeyA32.exe"),
-					filepath.Join(root, "v1.1", "AutoHotkey.exe"),
-				)
-			}
-		}
-	}
-
-	switch version {
-	case "v2":
-		addVersionCandidates("v2")
-	case "v1":
-		addVersionCandidates("v1")
-	default:
-		for _, root := range roots {
-			candidates = append(candidates,
-				filepath.Join(root, "AutoHotkey.exe"),
-				filepath.Join(root, "UX", "AutoHotkeyUX.exe"),
-			)
-		}
-		addVersionCandidates("v2")
-		addVersionCandidates("v1")
-	}
-
-	candidates = append(candidates, autoHotkeyRegistryCandidates()...)
-	for _, name := range []string{"AutoHotkey.exe", "AutoHotkey64.exe", "AutoHotkeyU64.exe"} {
-		if path, err := exec.LookPath(name); err == nil {
-			candidates = append(candidates, path)
-		}
-	}
-	return dedupeStrings(candidates)
-}
-
-func autoHotkeyInstallRoots() []string {
-	var roots []string
-	add := func(base string) {
-		if strings.TrimSpace(base) != "" {
-			roots = append(roots, filepath.Join(base, "AutoHotkey"))
-		}
-	}
-	add(os.Getenv("ProgramFiles"))
-	add(os.Getenv("ProgramW6432"))
-	add(os.Getenv("ProgramFiles(x86)"))
-	if localPrograms := filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs"); strings.TrimSpace(os.Getenv("LOCALAPPDATA")) != "" {
-		add(localPrograms)
-	}
-	return dedupeStrings(roots)
-}
-
-func firstExistingFile(paths ...string) string {
-	for _, path := range paths {
-		path = normalizePath(path)
-		if path == "" {
-			continue
-		}
-		if info, err := os.Stat(path); err == nil && !info.IsDir() {
-			return path
-		}
-	}
-	return ""
 }
 
 func dedupeStrings(values []string) []string {

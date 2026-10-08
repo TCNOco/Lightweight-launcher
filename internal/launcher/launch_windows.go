@@ -83,11 +83,7 @@ func launchCommand(target, args string) (file string, params string, err error) 
 	case ".bat", ".cmd":
 		return commandPromptHostPath(), scriptHostArguments(filepath.Ext(target), target, args), nil
 	case ".ahk":
-		hostPath, err := autoHotkeyHostPath(target)
-		if err != nil {
-			return "", "", err
-		}
-		return hostPath, scriptHostArguments(".ahk", target, args), nil
+		return associatedScriptCommand(target, args)
 	default:
 		return target, args, nil
 	}

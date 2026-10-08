@@ -35,15 +35,13 @@ func TestResolveSettingsUsesScriptFileIconSourceOnWindows(t *testing.T) {
 }
 
 func TestResolveSettingsUsesAutoHotkeyScriptFileIconSourceOnWindows(t *testing.T) {
-	dir := t.TempDir()
-	ahkExe := filepath.Join(dir, "AutoHotkey", "v2", "AutoHotkey64.exe")
-	writeTestFile(t, ahkExe, "")
-	t.Setenv("ProgramFiles", dir)
-	t.Setenv("ProgramW6432", "")
-	t.Setenv("ProgramFiles(x86)", "")
-	t.Setenv("LOCALAPPDATA", "")
+	previous := queryAssociationCommand
+	defer func() { queryAssociationCommand = previous }()
+	queryAssociationCommand = func(string) (string, error) {
+		return `"C:\Tools\script-host.exe" "%1" %*`, nil
+	}
 
-	path := filepath.Join(dir, "script.ahk")
+	path := filepath.Join(t.TempDir(), "script.ahk")
 	writeTestFile(t, path, "#Requires AutoHotkey v2.0\nMsgBox \"Hello\"")
 	settings, err := ResolveSettings(Settings{AppPath: path})
 	if err != nil {

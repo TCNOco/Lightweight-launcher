@@ -100,6 +100,10 @@ if (-not $SkipTests) {
 $env:GOCACHE = Join-Path $root ".gocache"
 $env:GOMODCACHE = Join-Path $root ".gomodcache"
 go build -trimpath -gcflags=all=-l -ldflags "-s -w" -o $exePath ./cmd/lightweight-launcher
+if ($LASTEXITCODE -ne 0) {
+    throw "Go build failed with exit code $LASTEXITCODE."
+}
+& (Join-Path $PSScriptRoot "test-launcher-binary.ps1") -ExecutablePath $exePath
 
 if (Test-Path $packagePath) {
     Remove-Item -LiteralPath $packagePath -Force

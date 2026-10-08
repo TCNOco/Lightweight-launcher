@@ -2,10 +2,7 @@
 
 package launcher
 
-import (
-	"path/filepath"
-	"testing"
-)
+import "testing"
 
 func TestLaunchCommandForScripts(t *testing.T) {
 	file, params, err := launchCommand(`C:\Tools\script.ps1`, `-A "one two"`)
@@ -66,24 +63,50 @@ func TestQuoteWindowsArg(t *testing.T) {
 }
 
 func TestLaunchCommandForAutoHotkeyScript(t *testing.T) {
-	dir := t.TempDir()
-	ahkExe := filepath.Join(dir, "AutoHotkey", "v2", "AutoHotkey64.exe")
-	writeTestFile(t, ahkExe, "")
-	t.Setenv("ProgramFiles", dir)
-	t.Setenv("ProgramW6432", "")
-	t.Setenv("ProgramFiles(x86)", "")
-	t.Setenv("LOCALAPPDATA", "")
+	previous := queryAssociationCommand
+	defer func() { queryAssociationCommand = previous }()
+	queryAssociationCommand = func(ext string) (string, error) {
+		if ext != ".ahk" {
+			t.Fatalf("association extension = %q", ext)
+		}
+		return `"C:\Program Files\AutoHotkey\UX\AutoHotkeyUX.exe" "C:\Program Files\AutoHotkey\UX\launcher.ahk" "%1" %*`, nil
+	}
 
-	scriptPath := filepath.Join(dir, "script.ahk")
-	writeTestFile(t, scriptPath, "#Requires AutoHotkey v2.0")
-	file, params, err := launchCommand(scriptPath, "one two")
+	file, params, err := launchCommand(`C:\Scripts\script with spaces.ahk`, `one "two three"`)
 	if err != nil {
 		t.Fatalf("launchCommand returned error: %v", err)
 	}
-	if file != filepath.Clean(ahkExe) {
+	if file != `C:\Program Files\AutoHotkey\UX\AutoHotkeyUX.exe` {
 		t.Fatalf("file = %q", file)
 	}
-	if params != quoteWindowsArg(filepath.Clean(scriptPath))+" one two" {
+	if params != `"C:\Program Files\AutoHotkey\UX\launcher.ahk" "C:\Scripts\script with spaces.ahk" one "two three"` {
 		t.Fatalf("params = %q", params)
+	}
+}
+
+func TestAssociatedScriptKeepsHiddenAndAdminLaunchBehavior(t *testing.T) {
+	for _, admin := range []bool{false, true} {
+		settings := Settings{
+			AppPath:     `C:\Tools\script-host.exe`,
+			ScriptPath:  `C:\Scripts\task.ahk`,
+			Arguments:   `"C:\Scripts\task.ahk" --flag`,
+			StartHidden: true,
+			RunAsAdmin:  admin,
+			StartIn:     `C:\Scripts`,
+		}
+		scriptLaunch := isScriptLaunch(settings, settings.AppPath)
+		if !scriptLaunch {
+			t.Fatalf("associated host was not treated as a script launch (admin=%v)", admin)
+		}
+		if got := showCommand(settings, scriptLaunch); got != swHide {
+			t.Fatalf("show command = %d, want %d (admin=%v)", got, swHide, admin)
+		}
+		if got := launchWorkingDirectory(settings, settings.AppPath, settings.AppPath); got != `C:\Scripts` {
+			t.Fatalf("working directory = %q (admin=%v)", got, admin)
+		}
+		file, params, err := launchCommand(settings.AppPath, settings.Arguments)
+		if err != nil || file != settings.AppPath || params != settings.Arguments {
+			t.Fatalf("saved command changed: file=%q params=%q err=%v (admin=%v)", file, params, err, admin)
+		}
 	}
 }

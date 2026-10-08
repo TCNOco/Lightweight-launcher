@@ -31,7 +31,7 @@ The property inspector accepts normal Windows paths. If you choose a shortcut or
 | `.lnk` | Reads the shortcut target, arguments, working directory, and icon location, then stores the resolved launch settings. |
 | `.ps1` | Uses Windows PowerShell with `-NoProfile -ExecutionPolicy Bypass -File`. |
 | `.bat` / `.cmd` | Uses `cmd.exe /D /C call`. |
-| `.ahk` | Finds AutoHotkey v1 or v2, using `#Requires` when the script declares a version. |
+| `.ahk` | Uses the registered Windows Open command for `.ahk` files, including the interpreter's launcher and fixed arguments. |
 
 ## Key Behavior
 
@@ -122,7 +122,7 @@ node .\tests\propertyinspector-app-picker.test.js
 | --- | --- |
 | `cmd/lightweight-launcher` | Stream Deck plugin executable entry point and Windows icon resource. |
 | `internal/plugin` | Stream Deck websocket events, key press timing, launch, kill, and property inspector messages. |
-| `internal/launcher` | Windows launch, shortcut, script, picker, AutoHotkey, and process-kill logic. |
+| `internal/launcher` | Windows launch, shortcut, script association, picker, and process-kill logic. |
 | `internal/sdws` | Minimal Stream Deck websocket client. |
 | `co.tcno.streamdeck.lightweightlauncher.sdPlugin` | Plugin manifest, property inspector UI, icons, and packaged binary output. |
 | `scripts` | Asset generation and plugin packaging scripts. |
@@ -144,7 +144,11 @@ Install the latest package, restart the Stream Deck app, and check the plugin lo
 ```
 
 **An AutoHotkey script does not start.**  
-Install AutoHotkey v1 or v2. If both are installed, add a `#Requires AutoHotkey v1` or `#Requires AutoHotkey v2` line to the script so the plugin can choose the matching executable.
+Install AutoHotkey and ensure `.ahk` files have a registered Open command. The plugin uses that command, so the installed interpreter's launcher handles `#Requires` and version selection. If the association is missing or its command is unsupported, choosing the script reports an error. Existing saved interpreter paths and script arguments remain usable.
+
+**A binary scanner reports the plugin as AutoHotkey.**
+
+Earlier builds embedded interpreter discovery strings in the Go executable. AutoHotkey-Finder's binary scan matched those strings and classified the launcher as AutoHotkey. Script launching now uses Windows file associations, removing that dedicated discovery code. Launching an `.ahk` script still starts the installed interpreter; games that require it to be closed can reject that process. Compatibility with ARC Raiders and its anti-cheat has not been verified.
 
 ## License
 

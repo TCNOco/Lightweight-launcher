@@ -38,6 +38,7 @@ The property inspector accepts normal Windows paths. If you choose a shortcut or
 - Short press launches the configured target.
 - Long press can exit the target after 500 ms.
 - `Run as admin` uses the Windows `runas` shell verb.
+- Each button press launches independently, so a pending UAC prompt does not hold up other buttons. Steps within a multi-launch still run in order.
 - `Kill existing instances` stops matching processes before launch.
 - Script killing matches the script path in the command line, so it does not kill every `powershell.exe` or `cmd.exe`.
 - `Start without tabbing in` requests `SW_SHOWNOACTIVATE` through `ShellExecuteW`.

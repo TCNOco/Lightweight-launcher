@@ -44,6 +44,92 @@ func TestCompletePressSuppressesLaunchWhenLongTimerFired(t *testing.T) {
 	}
 }
 
+func TestKeyPressLaunchesDoNotBlockLaterEvents(t *testing.T) {
+	for _, secondContext := range []string{"other", "first"} {
+		t.Run(secondContext, func(t *testing.T) {
+			pendingUAC := make(chan struct{})
+			adminStarted := make(chan struct{})
+			firstFinished := make(chan struct{})
+			started := make(chan launcher.Settings, 2)
+			rt := &runtime{
+				presses: map[string]*pressState{},
+				launchTarget: func(settings launcher.Settings) error {
+					started <- settings
+					if settings.RunAsAdmin {
+						close(adminStarted)
+						<-pendingUAC
+						close(firstFinished)
+					}
+					return nil
+				},
+			}
+			// Release the simulated prompt even if an assertion fails.
+			defer close(pendingUAC)
+
+			useAppIcon := false
+			first := launcher.Settings{
+				AppPath:    `C:\Tools\admin.exe`,
+				RunAsAdmin: true,
+				UseAppIcon: &useAppIcon,
+			}
+			second := launcher.Settings{
+				LaunchKind: launcher.LaunchKindCommand,
+				Command:    "echo second",
+				UseAppIcon: &useAppIcon,
+			}
+			released := make(chan struct{})
+			go func() {
+				for _, press := range []struct {
+					context  string
+					settings launcher.Settings
+				}{
+					{"first", first},
+					{secondContext, second},
+				} {
+					payload, _ := json.Marshal(commonPayload{Settings: press.settings})
+					rt.handleEvent(streamDeckEvent{Event: "keyDown", Context: press.context, Payload: payload})
+					// The launch must retain the settings captured on key down.
+					rt.handleEvent(streamDeckEvent{Event: "keyUp", Context: press.context})
+					if press.settings.RunAsAdmin {
+						<-adminStarted
+					}
+				}
+				close(released)
+			}()
+
+			select {
+			case <-released:
+			case <-time.After(2 * time.Second):
+				t.Fatal("button events blocked while the first launch waited for UAC")
+			}
+			var gotAdmin, gotCommand bool
+			for range 2 {
+				select {
+				case settings := <-started:
+					switch {
+					case settings.RunAsAdmin && settings.AppPath == first.AppPath:
+						gotAdmin = true
+					case !settings.RunAsAdmin && settings.LaunchKind == launcher.LaunchKindCommand && settings.Command == second.Command:
+						gotCommand = true
+					default:
+						t.Fatalf("unexpected launch settings: %#v", settings)
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatal("later launch did not start while the first launch waited for UAC")
+				}
+			}
+			if !gotAdmin || !gotCommand {
+				t.Fatalf("launches started: admin=%v command=%v", gotAdmin, gotCommand)
+			}
+			select {
+			case <-firstFinished:
+				t.Fatal("first launch finished before the simulated UAC response")
+			default:
+			}
+		})
+	}
+}
+
 func TestLongPressOperationForSettings(t *testing.T) {
 	if got := longPressOperationForSettings(launcher.Settings{LongPressToExit: true}); got != longPressKill {
 		t.Fatalf("process long press operation = %d, want kill", got)

@@ -37,7 +37,8 @@ var (
 )
 
 type runtime struct {
-	client *sdws.Client
+	client       *sdws.Client
+	launchTarget func(launcher.Settings) error
 
 	mu        sync.Mutex
 	presses   map[string]*pressState
@@ -105,10 +106,11 @@ func Run(args Args) error {
 	defer client.Close()
 
 	rt := &runtime{
-		client:    client,
-		presses:   make(map[string]*pressState),
-		catalogs:  make(map[string]*catalogState),
-		iconCache: make(map[string]launcher.AppEntry),
+		client:       client,
+		launchTarget: launcher.Launch,
+		presses:      make(map[string]*pressState),
+		catalogs:     make(map[string]*catalogState),
+		iconCache:    make(map[string]launcher.AppEntry),
 	}
 
 	if err := client.WriteJSON(map[string]string{
@@ -197,7 +199,8 @@ func (rt *runtime) handleKeyUp(event streamDeckEvent) {
 	if !shouldLaunch {
 		return
 	}
-	rt.launch(event.Context, settings)
+	// Shell launches can wait for UAC. Keep reading button events while they run.
+	go rt.launch(event.Context, settings)
 }
 
 func longPressOperationForSettings(settings launcher.Settings) longPressOperation {
@@ -555,7 +558,7 @@ func (rt *runtime) launch(context string, settings launcher.Settings) {
 	}
 
 	if resolved.LaunchKind == launcher.LaunchKindMulti {
-		go rt.launchSchedule(context, resolved)
+		rt.launchSchedule(context, resolved)
 		return
 	}
 
@@ -567,7 +570,7 @@ func (rt *runtime) launch(context string, settings launcher.Settings) {
 		}
 	}
 
-	if err := launcher.Launch(resolved); err != nil {
+	if err := rt.launchTarget(resolved); err != nil {
 		log.Printf("launch failed: %v", err)
 		rt.showAlert(context)
 		return
@@ -577,7 +580,7 @@ func (rt *runtime) launch(context string, settings launcher.Settings) {
 func (rt *runtime) launchSchedule(context string, settings launcher.Settings) {
 	err := runResolvedLaunchSchedule(settings, scheduleOps{
 		kill:   launcher.KillExisting,
-		launch: launcher.Launch,
+		launch: rt.launchTarget,
 		sleep:  time.Sleep,
 	})
 	if err != nil {

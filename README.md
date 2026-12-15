@@ -23,6 +23,8 @@ The property inspector accepts normal Windows paths. If you choose a shortcut or
 
 <video src="https://github.com/user-attachments/assets/c478a983-4f4c-4675-b276-3d5f52887904" controls width="822" height="524"></video>
 
+Video not playing? Open [demo.webm](docs/demo.webm) (VP9) or [demo.mp4](docs/demo.mp4) (H.264).
+
 ## What It Launches
 
 | Target | What happens |
